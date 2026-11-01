@@ -157,9 +157,16 @@ export default function App() {
         if (code) {
           const { error } = await supabase.auth.exchangeCodeForSession(code);
           if (error) throw error;
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (!data.session?.user) throw new Error("Google sign-in returned without an active session.");
+          setUserId(data.session.user.is_anonymous ? null : data.session.user.id);
+          setModal("");
+          notify("Signed in successfully.");
         } else {
           const message = callback.searchParams.get("error_description") || callback.searchParams.get("error");
           if (message) throw new Error(message);
+          throw new Error("Google sign-in did not return an authorization code.");
         }
         await Browser.close();
       } catch (error) {
@@ -184,7 +191,11 @@ export default function App() {
       if (alive) { setAuthError(error.message || "Could not load your session."); setAuthReady(true); }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (alive) setUserId(session?.user && !session.user.is_anonymous ? session.user.id : null);
+      if (alive) {
+        const signedInUser = session?.user && !session.user.is_anonymous ? session.user.id : null;
+        setUserId(signedInUser);
+        if (signedInUser) setModal("");
+      }
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
   }, []);
