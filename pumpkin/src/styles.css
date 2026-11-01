@@ -104,9 +104,16 @@ body{background:#050505;color:#f7f7f7}
 .youtube-frame.locked{pointer-events:none}
 
 
-/* YouTube search results */
-.youtube-search-status{font-size:11px;color:#a3a3a3;padding:8px 3px}
-.youtube-results{display:flex;flex-direction:column;gap:7px;margin:0 0 14px;max-height:330px;overflow:auto}
+
+/* In-app YouTube song search */
+.youtube-search-box{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}
+.youtube-search-box label{font-size:11px;font-weight:700;color:#eee}
+.youtube-search-box input{width:100%;box-sizing:border-box;border:1px solid #303030;background:#080808;color:#fff;border-radius:10px;padding:14px;outline:none;font:inherit;font-size:13px}
+.youtube-search-box input:focus{border-color:#fff}
+.youtube-search-box input::placeholder{color:#777}
+.youtube-search-hint{font-size:10px;color:#888;line-height:1.5}
+.youtube-search-status{font-size:11px;color:#aaa;padding:9px 3px}
+.youtube-results{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;max-height:360px;overflow:auto}
 .youtube-result{width:100%;display:flex;align-items:center;gap:11px;text-align:left;padding:8px;border:1px solid #292929;border-radius:11px;background:#151515;color:#f7f7f7;cursor:pointer}
 .youtube-result:hover{background:#222;border-color:#666}
 .youtube-result img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:7px;background:#080808;flex-shrink:0}
