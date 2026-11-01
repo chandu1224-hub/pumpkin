@@ -56,3 +56,30 @@ body{background:#050505;color:#f7f7f7}
 .host-tag{color:#fff}
 .notice,.room-footnote{color:#999}
 @media(max-width:760px){.hero-art{filter:grayscale(1)}}
+
+/* App-like room navigation on phones */
+@media(max-width:760px){
+  .room-screen{padding-bottom:92px;min-height:calc(100dvh - 68px)}
+  .room-tabs{
+    position:fixed;z-index:8;left:12px;right:12px;bottom:12px;
+    margin:0;padding:7px 6px calc(7px + env(safe-area-inset-bottom));
+    display:grid;grid-template-columns:repeat(4,1fr);gap:2px;
+    background:rgba(17,17,17,.94);backdrop-filter:blur(18px);
+    border:1px solid #ffffff1b;border-radius:18px;
+    box-shadow:0 12px 40px #000b;
+  }
+  .room-tab{min-width:0;justify-content:center;flex-direction:column;gap:5px;padding:7px 2px;font-size:9px;border-radius:11px}
+  .room-tab svg{display:block;width:19px;height:19px}
+  .room-tab.active{background:#ffffff12}
+  .room-tab.active:after{display:none}
+  .tab-count{position:absolute;top:1px;right:calc(50% - 21px);font-size:8px;padding:1px 4px}
+  .room-content{padding:18px 0}
+  .room-footnote{padding:0 2px}
+  .chat-panel{padding-bottom:17px}
+  .messages{height:min(42dvh,330px)}
+  .chat-compose{position:sticky;bottom:86px;background:#101010;padding-top:7px}
+}
+@media(min-width:761px){
+  .room-tabs{position:relative}
+  .room-tab{transition:color .18s ease,background .18s ease}
+}
