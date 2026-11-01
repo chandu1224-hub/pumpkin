@@ -75,3 +75,19 @@ jobs:
           path: pumpkin/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish APK to Supabase Storage
+        working-directory: .
+        env:
+          SUPABASE_URL: https://czknlvmntxffterzwemj.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "Missing SUPABASE_SERVICE_ROLE_KEY repository secret"; exit 1; }
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            "$SUPABASE_URL/storage/v1/object/app-downloads/pumpkin.apk" \
+            --header "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            --header "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            --header "Content-Type: application/vnd.android.package-archive" \
+            --header "x-upsert: true" \
+            --data-binary "@pumpkin/android/app/build/outputs/apk/debug/app-debug.apk"
