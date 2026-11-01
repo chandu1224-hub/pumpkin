@@ -5,6 +5,8 @@ import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 const AVATARS = ["🎃", "🦊", "🐼", "🐸", "🐻", "🐯", "🐨", "🐙"];
 
+function formatDuration(value) { const seconds=Math.max(0,Number(value)||0); const hours=Math.floor(seconds/3600); const minutes=Math.floor((seconds%3600)/60); return hours ? `${hours}h ${minutes}m` : `${minutes}m`; }
+
 
 
 let youtubeApiLoader;
@@ -110,6 +112,10 @@ export default function App() {
   const [isPublicRoom, setIsPublicRoom] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [publicRooms, setPublicRooms] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminStats, setAdminStats] = useState(null);
+  const [adminLoading, setAdminLoading] = useState(false);
+  const sessionIdRef = useRef(null);
   const [activeRoom, setActiveRoom] = useState(null);
   const [tab, setTab] = useState("music");
   const [message, setMessage] = useState("");
@@ -153,6 +159,49 @@ export default function App() {
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    if (!userId) { setIsAdmin(false); setAdminStats(null); return; }
+    let alive = true;
+    supabase.rpc("is_pumpkin_admin").then(({ data, error }) => {
+      if (alive && !error) setIsAdmin(Boolean(data));
+    });
+    let sessionId;
+    let heartbeat;
+    supabase.rpc("start_app_session").then(({ data, error }) => {
+      if (error || !alive || !data) return;
+      sessionId = data;
+      sessionIdRef.current = data;
+      heartbeat = window.setInterval(() => {
+        if (document.visibilityState === "visible") supabase.rpc("heartbeat_app_session", { p_session_id: sessionId });
+      }, 30000);
+    });
+    const finish = () => { if (sessionId) supabase.rpc("end_app_session", { p_session_id: sessionId }); };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden" && sessionId) supabase.rpc("heartbeat_app_session", { p_session_id: sessionId });
+    };
+    window.addEventListener("pagehide", finish);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      if (heartbeat) window.clearInterval(heartbeat);
+      finish();
+      window.removeEventListener("pagehide", finish);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userId]);
+
+  const loadAdminStats = async () => {
+    setAdminLoading(true);
+    const { data, error } = await supabase.rpc("get_pumpkin_admin_stats");
+    if (error) notify(error.message || "Could not load admin analytics.");
+    else setAdminStats(data);
+    setAdminLoading(false);
+  };
+
+  useEffect(() => {
+    if (modal === "admin" && isAdmin) loadAdminStats();
+  }, [modal, isAdmin]);
 
   useEffect(() => {
     const code = new URLSearchParams(location.search).get("room");
@@ -374,7 +423,7 @@ export default function App() {
     {!(screen === "room" && tab === "chat") && <header className="topbar">
       <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
       <div className="top-actions">
-        <button className="icon-button" onClick={()=>setModal("profile")} aria-label="Profile">{avatar}</button>
+        {isAdmin && <button className="icon-button admin-entry" onClick={()=>setModal("admin")} aria-label="Admin dashboard">ADMIN</button>}<button className="icon-button" onClick={()=>setModal("profile")} aria-label="Profile">{avatar}</button>
         <button className="icon-button" onClick={()=>notify("Settings are coming soon.")} aria-label="Settings"><Settings size={18}/></button>
       </div>
     </header>}
@@ -439,6 +488,22 @@ export default function App() {
 
     {modal && <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setModal("")}><div className="modal">
       <button className="modal-close" onClick={()=>setModal("")}><X size={18}/></button>
+      {modal==="admin" && <div className="admin-dashboard"><div className="admin-heading"><div><div className="eyebrow">PUMPKIN CONTROL ROOM</div><h2>Admin analytics</h2><p>Usage and audience overview</p></div><button className="icon-button" onClick={()=>setModal("")} aria-label="Close admin"><X size={18}/></button></div>
+        {adminLoading && <div className="notice">Loading analytics…</div>}
+        {adminStats && <><div className="admin-stat-grid">
+          <div className="admin-stat"><small>Registered accounts</small><strong>{Number(adminStats.registered_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Users who joined rooms</small><strong>{Number(adminStats.users_joined_rooms||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Active users · 24 hours</small><strong>{Number(adminStats.active_users_24h||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Active users · 30 days</small><strong>{Number(adminStats.active_users_30d||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Total room joins</small><strong>{Number(adminStats.total_room_joins||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Rooms created</small><strong>{Number(adminStats.rooms_created||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Public rooms live</small><strong>{Number(adminStats.public_rooms||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Total app runtime</small><strong>{formatDuration(adminStats.total_runtime_seconds)}</strong></div>
+          <div className="admin-stat"><small>Runtime · last 24 hours</small><strong>{formatDuration(adminStats.runtime_24h_seconds)}</strong></div>
+          <div className="admin-stat"><small>Tracked sessions</small><strong>{Number(adminStats.sessions_count||0).toLocaleString()}</strong></div>
+        </div><div className="admin-foot"><span>Updated {new Date(adminStats.generated_at).toLocaleString()}</span><button className="outline-wide" onClick={loadAdminStats}>Refresh stats</button></div></>}
+        <p className="admin-note">Runtime is measured from signed-in app sessions. Background time is estimated using periodic activity checks; historical usage before tracking was enabled is not included.</p>
+      </div>}
       {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button">Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
       {modal==="create" && <><div className="modal-emoji">🎃</div><div className="eyebrow">START THE HANGOUT</div><h2>Create your room</h2><p>Give your space a name. Your friends can join with a code or invite link.</p><form onSubmit={createRoom}><label>Room name</label><input autoFocus value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder="Friday night hangout" maxLength={60}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><label className="visibility-label">Room visibility</label><div className="visibility-toggle"><button type="button" className={!isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(false)}><LockKeyhole size={15}/> Private</button><button type="button" className={isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(true)}><Users size={15}/> Public</button></div><small className="visibility-help">{isPublicRoom?"Anyone can discover and join this room.":"Only people with your room code or invite link can join."}</small><button className="primary-button full-button" disabled={busy||!authReady||!userId} type="submit">{busy?"Creating…":"Create my room"} <ArrowUpRight size={17}/></button></form></>}
       {modal==="join" && <><div className="modal-emoji">👋</div><div className="eyebrow">YOU'RE INVITED</div><h2>Join the room</h2><p>Enter the room code your friend shared with you.</p><form onSubmit={joinRoom}><label>Room code</label><input autoFocus value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="A1B2C3D4" maxLength={8}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><button className="primary-button full-button" disabled={busy||!authReady} type="submit">{busy?"Joining…":"Let's go"} <ArrowUpRight size={17}/></button></form></>}
