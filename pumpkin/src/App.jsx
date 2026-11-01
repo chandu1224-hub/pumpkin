@@ -143,12 +143,13 @@ export default function App() {
     }
     supabase.auth.getSession().then(({ data, error }) => {
       if (error) throw error;
-      if (alive) { setUserId(data.session?.user?.id || null); setAuthReady(true); }
+      if (data.session?.user?.is_anonymous) await supabase.auth.signOut();
+      if (alive) { setUserId(data.session?.user && !data.session.user.is_anonymous ? data.session.user.id : null); setAuthReady(true); }
     }).catch(error => {
       if (alive) { setAuthError(error.message || "Could not load your session."); setAuthReady(true); }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (alive) setUserId(session?.user?.id || null);
+      if (alive) setUserId(session?.user && !session.user.is_anonymous ? session.user.id : null);
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
   }, []);
