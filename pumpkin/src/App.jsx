@@ -126,6 +126,11 @@ export default function App() {
   const [activeRoom, setActiveRoom] = useState(null);
   const [tab, setTab] = useState("music");
   const [message, setMessage] = useState("");
+  const messagesRef = useRef(null);
+  const chatStatusChannelRef = useRef(null);
+  const typingTimerRef = useRef(null);
+  const [remoteTyping, setRemoteTyping] = useState(false);
+  const [messageStatuses, setMessageStatuses] = useState({});
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [youtubeInput, setYoutubeInput] = useState("");
@@ -341,7 +346,10 @@ export default function App() {
           }
         } catch (error) { notify(error.message || "Room refresh failed."); }
       })
-      .on("postgres_changes", {event:"INSERT",schema:"public",table:"messages",filter:`room_id=eq.${activeRoom.id}`}, refresh)
+      .on("postgres_changes", {event:"INSERT",schema:"public",table:"messages",filter:`room_id=eq.${activeRoom.id}`}, payload => {
+        if (payload.new?.sender_id !== userId && payload.new?.id) chatStatusChannelRef.current?.send({ type: "broadcast", event: "receipt", payload: { userId, messageId: payload.new.id, status: "delivered" } });
+        refresh();
+      })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [activeRoom?.id, userId]);
@@ -479,13 +487,73 @@ export default function App() {
     if (error) notify(error.message || "Could not clear the soundtrack.");
   };
 
+  useEffect(() => {
+    if (!activeRoom?.id || !userId) return;
+    const channel = supabase.channel(`pumpkin-chat-status:${activeRoom.id}`);
+    chatStatusChannelRef.current = channel;
+    channel
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (payload?.userId !== userId) {
+          setRemoteTyping(Boolean(payload?.typing));
+          if (payload?.typing) {
+            window.clearTimeout(typingTimerRef.current);
+            typingTimerRef.current = window.setTimeout(() => setRemoteTyping(false), 2200);
+          }
+        }
+      })
+      .on("broadcast", { event: "receipt" }, ({ payload }) => {
+        if (payload?.userId !== userId && payload?.messageId) {
+          setMessageStatuses(current => ({ ...current, [payload.messageId]: payload.status }));
+        }
+      })
+      .subscribe();
+    return () => {
+      window.clearTimeout(typingTimerRef.current);
+      setRemoteTyping(false);
+      supabase.removeChannel(channel);
+      chatStatusChannelRef.current = null;
+    };
+  }, [activeRoom?.id, userId]);
+
+  useEffect(() => {
+    if (tab !== "chat" || !activeRoom?.messages?.length) return;
+    const lastIncoming = [...activeRoom.messages].reverse().find(item => item.sender_id !== userId);
+    if (lastIncoming) chatStatusChannelRef.current?.send({
+      type: "broadcast", event: "receipt",
+      payload: { userId, messageId: lastIncoming.id, status: "seen" }
+    });
+  }, [tab, activeRoom?.messages, userId]);
+
+  useEffect(() => {
+    if (tab !== "chat" || !messagesRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      const list = messagesRef.current;
+      if (list) list.scrollTo({ top: list.scrollHeight, behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, activeRoom?.messages?.length, activeRoom?.messages?.[activeRoom?.messages?.length - 1]?.id]);
+
+  const handleChatTyping = (value) => {
+    setMessage(value);
+    chatStatusChannelRef.current?.send({
+      type: "broadcast", event: "typing",
+      payload: { userId, typing: Boolean(value.trim()) }
+    });
+    window.clearTimeout(typingTimerRef.current);
+    if (value.trim()) typingTimerRef.current = window.setTimeout(() => {
+      chatStatusChannelRef.current?.send({ type: "broadcast", event: "typing", payload: { userId, typing: false } });
+    }, 1800);
+  };
+
   const sendMessage = async (e) => {
     e.preventDefault();
     if (!message.trim() || !activeRoom || !userId) return;
     const body = message.trim();
     setMessage("");
-    const { error } = await supabase.from("messages").insert({room_id:activeRoom.id,sender_id:userId,body});
+    const { data, error } = await supabase.from("messages").insert({room_id:activeRoom.id,sender_id:userId,body}).select("id").single();
+    chatStatusChannelRef.current?.send({ type: "broadcast", event: "typing", payload: { userId, typing: false } });
     if (error) { setMessage(body); notify(error.message || "Message failed to send."); }
+    else if (data?.id) setMessageStatuses(current => ({ ...current, [data.id]: "sent" }));
   };
 
   const removeParticipant = async (participant) => {
@@ -559,7 +627,7 @@ export default function App() {
       {tab === "chat" ? <div className="chat-topbar">
         <button className="chat-back-button" onClick={()=>navigateTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
         <div className="chat-room-avatar">🎃</div>
-        <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{activeRoom?.participants?.length || 0} participants</span></div>
+        <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{remoteTyping ? "✍️ typing…" : `${activeRoom?.participants?.length || 0} participants`}</span></div>
         <button className="chat-room-action" onClick={()=>navigateTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>navigateTab("people")} aria-label="View participants"><Users size={20}/></button>
       </div> : <div className="room-heading">
         <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
@@ -577,7 +645,7 @@ export default function App() {
       />}
       <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
         <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className="youtube-search-status">{youtubeSearchError}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
-        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages">{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Message..." aria-label="Message"/><button type="submit" disabled={!message.trim()} aria-label="Send message"><Send size={18}/></button></form></div>}
+        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages" ref={messagesRef}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p>{m.sender_id===userId && <small className="message-receipt">{messageStatuses[m.id]==="seen" ? "Seen ✓✓" : messageStatuses[m.id]==="delivered" ? "Delivered ✓✓" : messageStatuses[m.id]==="sent" ? "Sent ✓" : ""}</small>}</div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>handleChatTyping(e.target.value)} placeholder="Message..." aria-label="Message"/><button type="submit" disabled={!message.trim()} aria-label="Send message"><Send size={18}/></button></form></div>}
         
         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
       </div>
