@@ -19,6 +19,8 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [youtubeInput, setYoutubeInput] = useState("");
+  const [videoId, setVideoId] = useState("");
 
   const notify = (value) => { setToast(value); window.setTimeout(() => setToast(""), 2600); };
   const saveProfile = () => {
@@ -136,6 +138,24 @@ export default function App() {
     finally { setBusy(false); }
   };
 
+  const addYoutubeVideo = (e) => {
+    e.preventDefault();
+    const raw = youtubeInput.trim();
+    let id = raw;
+    try {
+      if (/^https?:\/\//i.test(raw)) {
+        const url = new URL(raw);
+        if (url.hostname === "youtu.be") id = url.pathname.split("/").filter(Boolean)[0] || "";
+        else if (["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(url.hostname)) {
+          id = url.searchParams.get("v") || url.pathname.match(/\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || "";
+        } else id = "";
+      }
+    } catch { id = ""; }
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(id)) return notify("Enter a valid YouTube video link or 11-character video ID.");
+    setVideoId(id);
+    setYoutubeInput("");
+  };
+
   const sendMessage = async (e) => {
     e.preventDefault();
     if (!message.trim() || !activeRoom || !userId) return;
@@ -193,7 +213,7 @@ export default function App() {
       </div>
       <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>
       <div className="room-content">
-        {tab==="music" && <div className="music-panel panel"><div className="panel-heading"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Set the mood.</h2><p>Pick a song and let the room vibe.</p></div><span className="big-note">♫</span></div><div className="music-placeholder"><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song playing yet</h3><p>YouTube's official embedded player will be connected next.</p></div></div><button className="outline-wide" onClick={()=>notify("YouTube player integration is next.")}><Music2 size={17}/> Add a song</button><div className="notice"><LockKeyhole size={15}/> Music uses YouTube's official embedded player.</div></div>}
+        {tab==="music" && <div className="music-panel panel"><div className="panel-heading"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Set the mood.</h2><p>Pick a song and let the room vibe.</p></div><span className="big-note">♫</span></div><div className="music-placeholder">{videoId ? <div className="youtube-frame"><iframe title="YouTube room player" src={"https://www.youtube.com/embed/" + videoId + "?rel=0&playsinline=1"} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /></div> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song playing yet</h3><p>Paste a YouTube link below to play it in this room.</p></div></>}</div><form className="youtube-add" onSubmit={addYoutubeVideo}><input value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Paste a YouTube video link..." aria-label="YouTube video link"/><button type="submit" disabled={!youtubeInput.trim()}><Plus size={17}/> Add</button></form>{videoId && <button className="outline-wide clear-video" onClick={()=>setVideoId("")}>Clear current video</button>}<div className="notice"><LockKeyhole size={15}/> Official YouTube embed. Playback is currently local to this device; shared sync is a later step.</div></div>}
         {tab==="chat" && <div className="chat-panel panel"><div className="panel-heading"><div><div className="eyebrow">ROOM CONVERSATION</div><h2>Say something.</h2><p>Keep the good energy going.</p></div><MessageCircle className="heading-art"/></div><div className="messages">{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>💬</span><b>It's quiet in here...</b><small>Break the ice with the first message.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Type a message..." aria-label="Message"/><button type="submit" disabled={!message.trim()}><Send size={17}/></button></form><div className="notice">Messages are shared with members of this room.</div></div>}
         {tab==="video" && <div className="panel feature-coming"><div className="coming-icon"><Video size={30}/></div><div className="eyebrow">FACE-TO-FACE TIME</div><h2>See you soon.</h2><p>Camera, microphone, and group video calling will be added with WebRTC.</p><button className="outline-wide" onClick={()=>notify("Video calling is planned for a later milestone.")}>Coming in a later build</button></div>}
         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
