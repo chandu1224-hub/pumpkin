@@ -156,3 +156,47 @@ body{background:#050505;color:#f7f7f7}
  .youtube-frame{width:100%;aspect-ratio:16/9}
  .youtube-result img{width:84px}
 }
+
+
+/* Pumpkin room video calling */
+.pumpkin-video-panel{max-width:760px;margin:0 auto;padding:clamp(16px,3vw,24px)}
+.video-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.video-panel-heading h2{font:800 clamp(22px,3vw,28px) Manrope,sans-serif;margin:7px 0 4px;letter-spacing:-.8px}
+.video-panel-heading p{font-size:12px;color:#999;margin:0;line-height:1.5}
+.video-panel-heading>svg{color:#aaa}
+.call-member-list{display:flex;flex-direction:column;gap:8px}
+.call-start-button{padding:9px 13px;font-size:11px;white-space:nowrap}
+.incoming-call-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:13px;background:#1b1b1b;border:1px solid #383838;border-radius:14px;margin-bottom:15px}
+.incoming-call-card>div{flex:1;min-width:100px}
+.incoming-call-card small{display:block;color:#aaa;font-size:10px;margin-top:4px}
+.compact-call-button{width:auto;min-height:38px;padding:8px 13px;margin:0}
+.call-stage{display:flex;flex-direction:column;gap:12px}
+.call-video-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.call-video-tile{position:relative;overflow:hidden;aspect-ratio:4/3;border-radius:14px;background:#080808;border:1px solid #303030}
+.call-video-tile video{width:100%;height:100%;object-fit:cover;display:block}
+.call-video-tile>span{position:absolute;left:10px;bottom:9px;background:#000a;color:#fff;padding:5px 8px;border-radius:7px;font-size:10px}
+.call-controls,.call-mini-actions{display:flex;align-items:center;justify-content:center;gap:10px}
+.call-controls button,.call-mini-actions button{width:42px;height:42px;border:1px solid #383838;border-radius:50%;background:#242424;color:#fff;display:grid;place-items:center;cursor:pointer}
+.call-controls button.hangup,.call-mini-actions button.hangup{background:#a92727;border-color:#a92727}
+.call-status-text,.call-permission-note,.empty-call-note{font-size:11px;color:#999;text-align:center;line-height:1.5;margin:0}
+.call-permission-note{margin-top:14px}
+.call-mini-window{position:fixed;z-index:20;top:88px;right:18px;width:min(250px,48vw);padding:8px;background:#111;border:1px solid #3a3a3a;border-radius:14px;box-shadow:0 12px 45px #000b}
+.call-mini-heading{display:flex;align-items:center;gap:7px;padding:2px 2px 8px;font-size:10px}
+.call-mini-heading b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.call-mini-heading>span:last-child{font-size:8px;letter-spacing:1px;color:#aaa}
+.call-mini-video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:9px;background:#050505}
+.call-mini-actions{gap:7px;padding-top:8px}
+.call-mini-actions button{width:31px;height:31px}
+.call-incoming-toast{position:fixed;z-index:22;top:80px;right:16px;display:flex;align-items:center;gap:8px;padding:11px;background:#171717;border:1px solid #444;border-radius:12px;box-shadow:0 10px 30px #000b;color:#fff;font-size:11px}
+.call-incoming-toast button{border:0;border-radius:8px;padding:7px 9px;background:#fff;color:#000;font-weight:700;font-size:10px}
+.remove-person-button{display:flex;align-items:center;gap:5px;border:1px solid #633838;background:#2a1717;color:#ffb3b3;border-radius:8px;padding:7px 9px;font-size:10px;cursor:pointer}
+@media(max-width:760px){
+ .call-mini-window{top:76px;right:10px;width:min(180px,46vw);padding:6px}
+ .call-mini-heading{font-size:9px;padding-bottom:6px}
+ .call-mini-actions{padding-top:6px}
+ .call-mini-actions button{width:28px;height:28px}
+ .call-video-grid{gap:7px}
+ .incoming-call-card{gap:8px;padding:10px}
+ .call-start-button{padding:8px 10px}
+}
+@media(max-width:380px){.call-video-grid{grid-template-columns:1fr}.call-video-tile{aspect-ratio:16/10}}
