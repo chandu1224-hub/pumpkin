@@ -1,0 +1,77 @@
+name: Build Pumpkin Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "pumpkin/**"
+      - ".github/workflows/android-apk.yml"
+    branches:
+      - main
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pumpkin
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: pumpkin/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Generate Android project
+        run: npx cap add android
+
+      - name: Sync web assets
+        run: npx cap sync android
+
+      - name: Add camera and microphone permissions
+        working-directory: .
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          manifest = Path("pumpkin/android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          permissions = """    <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+          """
+          marker = "    <application"
+          if "android.permission.CAMERA" not in source:
+              source = source.replace(marker, permissions + marker, 1)
+          manifest.write_text(source)
+          PY
+
+      - name: Build installable debug APK
+        working-directory: pumpkin/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pumpkin-android-debug-apk
+          path: pumpkin/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
