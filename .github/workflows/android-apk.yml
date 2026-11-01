@@ -57,7 +57,9 @@ jobs:
           marker = "    <application"
           if "android.permission.CAMERA" not in source:
               source = source.replace(marker, permissions + marker, 1)
-          if "android:windowSoftInputMode=" not in source:\n              source = source.replace("<activity ", '<activity android:windowSoftInputMode="adjustResize" ', 1)\n          manifest.write_text(source)
+          if "android:windowSoftInputMode=" not in source:
+              source = source.replace("<activity ", '<activity android:windowSoftInputMode="adjustResize" ', 1)
+          manifest.write_text(source)
           PY
 
       - name: Build installable debug APK
