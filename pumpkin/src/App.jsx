@@ -234,7 +234,7 @@ export default function App() {
 
   useEffect(() => {
     const query = youtubeInput.trim();
-    if (!isHost || !query || /^https?:\\/\\//i.test(query) || /^[a-zA-Z0-9_-]{11}$/.test(query)) {
+    if (!isHost || !query || /^https?:\/\//i.test(query) || /^[a-zA-Z0-9_-]{11}$/.test(query)) {
       setYoutubeResults([]);
       setYoutubeSearchError("");
       setYoutubeSearching(false);
