@@ -3,13 +3,35 @@ export default async function handler(req, res) {
   if (!query) return res.status(400).json({ error: "Enter a song or artist to search." });
   if (query.length > 120) return res.status(400).json({ error: "Search query is too long." });
   try {
-    const url = new URL("https://www.youtube.com/results");
-    url.searchParams.set("search_query", query);
-    const response = await fetch(url, { headers: {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-      "Accept-Language": "en-US,en;q=0.9"
-    }});
-    if (!response.ok) throw new Error("YouTube search request failed: " + response.status);
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    };
+    let response = null;
+    let lastFetchError = null;
+    for (const host of ["https://m.youtube.com", "https://www.youtube.com"]) {
+      try {
+        const url = new URL("/results", host);
+        url.searchParams.set("search_query", query);
+        response = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+        if (response.ok) break;
+        lastFetchError = new Error("YouTube search request failed: " + response.status);
+        response = null;
+      } catch (error) {
+        lastFetchError = error;
+        response = null;
+      }
+    }
+    if (!response) {
+      const cause = lastFetchError?.cause;
+      console.error("Pumpkin YouTube hosts unavailable:", {
+        message: lastFetchError?.message || "Unknown fetch error",
+        cause: cause?.message || null,
+        code: cause?.code || null
+      });
+      throw new Error("Unable to connect to YouTube search hosts");
+    }
     const html = await response.text();
     const marker = "ytInitialData";
     const markerAt = html.indexOf(marker);
@@ -46,7 +68,7 @@ export default async function handler(req, res) {
     })).filter((item) => /^[a-zA-Z0-9_-]{11}$/.test(item.id)).slice(0, 12);
     return res.status(200).setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=300").json({ items });
   } catch (error) {
-    console.error("Pumpkin YouTube search failed:", error?.message || error);
+    console.error("Pumpkin YouTube search failed:", error?.message || error, error?.cause?.code || "");
     return res.status(502).json({ error: "YouTube search is temporarily unavailable. Please try again or paste a video link." });
   }
 }
