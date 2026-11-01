@@ -22,7 +22,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -57,7 +57,7 @@ jobs:
           marker = "    <application"
           if "android.permission.CAMERA" not in source:
               source = source.replace(marker, permissions + marker, 1)
-          manifest.write_text(source)
+          if "android:windowSoftInputMode=" not in source:\n              source = source.replace("<activity ", '<activity android:windowSoftInputMode="adjustResize" ', 1)\n          manifest.write_text(source)
           PY
 
       - name: Build installable debug APK
