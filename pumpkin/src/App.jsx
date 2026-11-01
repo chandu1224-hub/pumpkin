@@ -440,7 +440,7 @@ export default function App() {
     const timer = window.setTimeout(async () => {
       setYoutubeSearching(true); setYoutubeSearchError("");
       try {
-        const apiBase = window.location.protocol === "capacitor:" ? "https://pumpkin-ruby.vercel.app" : "";
+        const apiBase = Capacitor.isNativePlatform() ? "https://pumpkin-ruby.vercel.app" : "";
         const response = await fetch(apiBase + "/api/youtube-search?q=" + encodeURIComponent(query), { signal: controller.signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Song search is temporarily unavailable.");
