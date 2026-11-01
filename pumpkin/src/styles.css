@@ -102,3 +102,17 @@ body{background:#050505;color:#f7f7f7}
 /* YouTube IFrame API player sizing and member-side playback lock */
 .youtube-frame>div{width:100%;height:100%}
 .youtube-frame.locked{pointer-events:none}
+
+
+/* YouTube search results */
+.youtube-search-status{font-size:11px;color:#a3a3a3;padding:8px 3px}
+.youtube-results{display:flex;flex-direction:column;gap:7px;margin:0 0 14px;max-height:330px;overflow:auto}
+.youtube-result{width:100%;display:flex;align-items:center;gap:11px;text-align:left;padding:8px;border:1px solid #292929;border-radius:11px;background:#151515;color:#f7f7f7;cursor:pointer}
+.youtube-result:hover{background:#222;border-color:#666}
+.youtube-result img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:7px;background:#080808;flex-shrink:0}
+.youtube-result span{min-width:0;flex:1}
+.youtube-result b,.youtube-result small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.youtube-result b{font-size:11px;line-height:1.45}
+.youtube-result small{font-size:10px;color:#999;margin-top:5px}
+.youtube-result>svg{flex-shrink:0}
+@media(max-width:420px){.youtube-result img{width:92px}.youtube-result{gap:8px;padding:7px}}
