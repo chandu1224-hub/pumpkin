@@ -141,7 +141,7 @@ export default function App() {
       setAuthReady(true);
       return;
     }
-    supabase.auth.getSession().then(({ data, error }) => {
+    supabase.auth.getSession().then(async ({ data, error }) => {
       if (error) throw error;
       if (data.session?.user?.is_anonymous) await supabase.auth.signOut();
       if (alive) { setUserId(data.session?.user && !data.session.user.is_anonymous ? data.session.user.id : null); setAuthReady(true); }
