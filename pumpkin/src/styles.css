@@ -127,3 +127,32 @@ body{background:#050505;color:#f7f7f7}
 /* Keep the shared player mounted off-canvas when another room tab is open. */
 .music-panel.tab-hidden{position:fixed!important;left:-10000px!important;top:0!important;width:min(420px,90vw)!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important}
 @media(max-width:760px){.youtube-search-box{margin-top:2px}.youtube-search-box input{min-height:48px;font-size:16px}.youtube-search-hint{font-size:11px}.youtube-results{max-height:42dvh}.youtube-result{min-height:66px}}
+
+
+/* Compact shared music player */
+.music-panel{max-width:760px;margin:0 auto;padding:clamp(16px,3vw,24px)}
+.music-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.music-header h2{font:800 clamp(21px,3vw,27px) Manrope,sans-serif;letter-spacing:-1px;margin:7px 0 3px}
+.music-header p{font-size:12px;color:#999;margin:0}
+.music-header .big-note{font-size:38px;color:#ffffff75}
+.youtube-search-box{margin-bottom:12px}
+.youtube-search-box input{padding:12px 14px;min-height:44px}
+.youtube-search-hint{font-size:10px}
+.youtube-results{max-height:260px;margin-bottom:12px}
+.youtube-result{padding:6px 8px}
+.youtube-result img{width:88px}
+.youtube-result b{font-size:10px}
+.youtube-result small{font-size:9px}
+.music-placeholder{min-height:0;margin:14px 0;padding:10px;background:#171717}
+.music-placeholder:has(.youtube-frame){display:block}
+.youtube-frame{aspect-ratio:16/9;max-height:390px}
+.clear-video{margin:0 0 10px}
+.music-panel>.notice{margin-top:12px}
+@media(max-width:760px){
+ .music-panel{padding:15px}
+ .music-header{margin-bottom:13px}
+ .music-header .big-note{font-size:30px}
+ .music-placeholder{padding:8px}
+ .youtube-frame{width:100%;aspect-ratio:16/9}
+ .youtube-result img{width:84px}
+}
