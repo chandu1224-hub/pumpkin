@@ -69,13 +69,13 @@ function SharedYouTubePlayer({ videoId, room, isHost, onSync }) {
 
   useEffect(() => {
     const player = playerRef.current;
-    if (!player || isHost) return;
+    if (!player) return;
     const position = Number(room.music_position_seconds) || 0;
     const current = Number(player.getCurrentTime?.() || 0);
     if (Math.abs(current - position) > 3) player.seekTo(position, true);
     if (room.music_is_playing) player.playVideo();
     else player.pauseVideo();
-  }, [room.music_is_playing, room.music_position_seconds, videoId, isHost]);
+  }, [room.music_is_playing, room.music_position_seconds, videoId]);
 
   useEffect(() => {
     if (!isHost) return;
