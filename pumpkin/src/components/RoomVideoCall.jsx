@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabase";
 
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
-export default function RoomVideoCall({ roomId, userId, participants, tab, notify }) {
+export default function RoomVideoCall({ roomId, userId, participants, tab, notify, onKicked }) {
   const channelRef = useRef(null);
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -14,6 +14,8 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const miniVideoRef = useRef(null);
+  const onKickedRef = useRef(onKicked);
+  useEffect(() => { onKickedRef.current = onKicked; }, [onKicked]);
   const [callStatus, setCallStatus] = useState("idle");
   const [callPeer, setCallPeer] = useState(null);
   const [incoming, setIncoming] = useState(null);
@@ -75,7 +77,7 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
       if (event.candidate) sendSignal({ type: "ice", to: targetUserId, callId, candidate: event.candidate });
     };
     peer.onconnectionstatechange = () => {
-      if (["failed", "disconnected", "closed"].includes(peer.connectionState)) {
+      if (["failed", "closed"].includes(peer.connectionState)) {
         if (peer.connectionState === "failed") notify("Video connection failed. Check your network and try again.");
         closePeer(false);
       }
@@ -95,6 +97,15 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
       if (payload.type === "offer" && payload.to === userId && !callRef.current) {
         const caller = participants.find(person => person.user_id === payload.from);
         setIncoming({ from: payload.from, name: caller?.name || "Room member", avatar: caller?.avatar || "🎃", offer: payload.offer, callId: payload.callId });
+        return;
+      }
+      if (payload.type === "kick" && payload.to === userId) {
+        closePeer(false);
+        onKickedRef.current?.();
+        return;
+      }
+      if (payload.type === "ice" && payload.to === userId && !callRef.current && payload.candidate) {
+        pendingIceRef.current.push(payload.candidate);
         return;
       }
       if (!callRef.current || payload.callId !== callRef.current.callId || payload.from !== callRef.current.to) return;
