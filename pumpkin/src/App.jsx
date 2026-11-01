@@ -313,13 +313,13 @@ export default function App() {
 
   return <main className="app-shell">
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
-    <header className="topbar">
+    {!(screen === "room" && tab === "chat") && <header className="topbar">
       <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
       <div className="top-actions">
         <button className="icon-button" onClick={()=>setModal("profile")} aria-label="Profile">{avatar}</button>
         <button className="icon-button" onClick={()=>notify("Settings are coming soon.")} aria-label="Settings"><Settings size={18}/></button>
       </div>
-    </header>
+    </header>}
 
     {screen === "home" ? <section className="hero">
       <div className="hero-copy">
@@ -346,13 +346,18 @@ export default function App() {
         <div><span className="feature-icon"><MessageCircle/></span><section><b>Keep the chat going</b><small>Little messages, big energy</small></section></div>
         <div><span className="feature-icon"><Video/></span><section><b>See your people</b><small>Face-to-face hangouts</small></section></div>
       </div>
-    </section> : <section className="room-screen">
-      <div className="room-heading">
+    </section> : <section className={tab === "chat" ? "room-screen chat-mode" : "room-screen"}>
+      {tab === "chat" ? <div className="chat-topbar">
+        <button className="chat-back-button" onClick={()=>setTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
+        <div className="chat-room-avatar">🎃</div>
+        <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{activeRoom?.participants?.length || 0} participants</span></div>
+        <button className="chat-room-action" onClick={()=>setTab("people")} aria-label="View participants"><Users size={20}/></button>
+      </div> : <div className="room-heading">
         <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
         <div className="room-title"><div className="eyebrow"><span className="live-dot"/> YOUR ROOM</div><h1>{activeRoom?.name}</h1><p>Make yourself at home.</p></div>
         <div className="room-share"><button className="code-pill" onClick={()=>copy(activeRoom?.code,"Room code")}>{activeRoom?.code} <Copy size={14}/></button><button className="share-button" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={16}/> Invite</button></div>
       </div>
-      <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>
+      <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>}
       {activeRoom?.id && <RoomVideoCall
         roomId={activeRoom.id}
         userId={userId}
@@ -361,16 +366,16 @@ export default function App() {
         notify={notify}
         onKicked={() => { setActiveRoom(null); setScreen("home"); history.replaceState({}, "", location.pathname); notify("The host removed you from this room."); }}
       />}
-      <div className="room-content">
+      <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
         <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className="youtube-search-status">{youtubeSearchError}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
-        {tab==="chat" && <div className="chat-panel panel"><div className="panel-heading"><div><div className="eyebrow">ROOM CONVERSATION</div><h2>Say something.</h2><p>Keep the good energy going.</p></div><MessageCircle className="heading-art"/></div><div className="messages">{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>💬</span><b>It's quiet in here...</b><small>Break the ice with the first message.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Type a message..." aria-label="Message"/><button type="submit" disabled={!message.trim()}><Send size={17}/></button></form><div className="notice">Messages are shared with members of this room.</div></div>}
+        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages">{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Message..." aria-label="Message"/><button type="submit" disabled={!message.trim()} aria-label="Send message"><Send size={18}/></button></form></div>}
         
         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
       </div>
-      <div className="room-footnote"><span className="live-dot"/> Room is open <span>·</span> Invite friends to join the fun</div>
+      {tab !== "chat" && <div className="room-footnote"><span className="live-dot"/> Room is open <span>·</span> Invite friends to join the fun</div>}
     </section>}
 
-    <footer className="footer"><span>🎃 pumpkin</span><span>Made for moments together.</span><span>EARLY ACCESS · 2026</span></footer>
+    {!(screen === "room" && tab === "chat") && <footer className="footer"><span>🎃 pumpkin</span><span>Made for moments together.</span><span>EARLY ACCESS · 2026</span></footer>}
 
     {modal && <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setModal("")}><div className="modal">
       <button className="modal-close" onClick={()=>setModal("")}><X size={18}/></button>
