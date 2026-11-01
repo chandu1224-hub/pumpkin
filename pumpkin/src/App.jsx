@@ -109,6 +109,7 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [isPublicRoom, setIsPublicRoom] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
+  const [publicRooms, setPublicRooms] = useState([]);
   const [activeRoom, setActiveRoom] = useState(null);
   const [tab, setTab] = useState("music");
   const [message, setMessage] = useState("");
@@ -157,6 +158,27 @@ export default function App() {
     if (code) { setJoinCode(code.toUpperCase()); setModal("join"); }
   }, []);
 
+  useEffect(() => {
+    if (!userId || screen !== "home") { setPublicRooms([]); return; }
+    let alive = true;
+    supabase.from("rooms").select("id,code,name,created_at").eq("is_public", true).eq("is_active", true).order("created_at", { ascending: false }).limit(20)
+      .then(({ data, error }) => { if (alive && !error) setPublicRooms(data || []); });
+    return () => { alive = false; };
+  }, [userId, screen]);
+
+  const joinPublicRoom = async (room) => {
+    if (!userId) { setModal("auth"); return; }
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("join_room", { p_code: room.code, p_display_name: saveProfile(), p_avatar: avatar });
+      if (error) throw error;
+      await enterRoom(Array.isArray(data) ? data[0].room_id : data.room_id);
+    } catch (error) { notify(error.message || "Could not join this public room."); }
+    finally { setBusy(false); }
+  };
+
+  const navigateTab = (nextTab) => { history.pushState({ pumpkinTab: nextTab }, "", location.href); setTab(nextTab); };
+
   const loadRoom = async (id) => {
     const [r, p, m] = await Promise.all([
       supabase.from("rooms").select("id,code,name,created_by,music_video_id,music_is_playing,music_position_seconds").eq("id", id).single(),
@@ -187,7 +209,7 @@ export default function App() {
     const room = await loadRoom(id);
     setScreen("room");
     setTab("music");
-    history.replaceState({}, "", `?room=${room.code}`);
+    history.pushState({ pumpkinRoom: true }, "", `?room=${room.code}`);
   };
 
   useEffect(() => {
@@ -335,7 +357,7 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       if (modal) { setModal(""); return; }
-      if (screen === "room" && tab !== "music") { setTab("music"); return; }
+      if (screen === "room" && tab !== "music") { setTab("music"); history.replaceState({ pumpkinRoom: true }, "", location.href); return; }
       if (screen === "room") { leaveRoom(); return; }
     };
     window.addEventListener("popstate", onPopState);
@@ -369,6 +391,7 @@ export default function App() {
           {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
         </div>
         <div className="social-proof"><div className="avatar-stack"><span>🦊</span><span>🐼</span><span>🐸</span><span>🐻</span></div><span>Good times are better together.</span></div>
+        {userId && <section className="public-rooms"><div className="eyebrow"><span className="live-dot"/> PUBLIC HANGOUTS</div><h2>Join a live public room</h2>{publicRooms.length===0?<p>No public rooms are live right now. Create one and make it public.</p>:<div className="public-room-list">{publicRooms.map(room=><div className="public-room-card" key={room.id}><div><b>{room.name}</b><small>Open to everyone · Live room</small></div><button disabled={busy} onClick={()=>joinPublicRoom(room)}>Join</button></div>)}</div>}</section>}
       </div>
       <div className="hero-art">
         <div className="orbit orbit-a"/><div className="orbit orbit-b"/>
@@ -384,16 +407,16 @@ export default function App() {
       </div>
     </section> : <section className={tab === "chat" ? "room-screen chat-mode" : "room-screen"}>
       {tab === "chat" ? <div className="chat-topbar">
-        <button className="chat-back-button" onClick={()=>setTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
+        <button className="chat-back-button" onClick={()=>navigateTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
         <div className="chat-room-avatar">🎃</div>
         <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{activeRoom?.participants?.length || 0} participants</span></div>
-        <button className="chat-room-action" onClick={()=>setTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>setTab("people")} aria-label="View participants"><Users size={20}/></button>
+        <button className="chat-room-action" onClick={()=>navigateTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>navigateTab("people")} aria-label="View participants"><Users size={20}/></button>
       </div> : <div className="room-heading">
         <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
         <div className="room-title"><div className="eyebrow"><span className="live-dot"/> YOUR ROOM</div><h1>{activeRoom?.name}</h1><p>Make yourself at home.</p></div>
         <div className="room-share"><button className="code-pill" onClick={()=>copy(activeRoom?.code,"Room code")}>{activeRoom?.code} <Copy size={14}/></button><button className="share-button" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={16}/> Invite</button></div>
       </div>}
-      {tab !== "chat" && <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>}
+      {tab !== "chat" && <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>navigateTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>}
       {activeRoom?.id && <RoomVideoCall
         roomId={activeRoom.id}
         userId={userId}
