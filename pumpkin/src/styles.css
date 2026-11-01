@@ -798,3 +798,19 @@ button:focus-visible, input:focus-visible {
  .chat-topbar{gap:7px}
  .chat-room-action{width:36px;height:36px;flex-basis:36px}
 }
+
+
+/* Private admin analytics */
+.admin-entry{font-size:9px!important;letter-spacing:1px;font-weight:800;width:auto!important;padding:0 12px!important}
+.admin-dashboard{width:min(100%,720px);max-height:min(82vh,760px);overflow:auto;padding:8px 4px 4px}
+.admin-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:22px}
+.admin-heading h2{font:800 25px Manrope,sans-serif;margin:7px 0 5px;color:#fff}
+.admin-heading p{font-size:12px;color:#999;margin:0}
+.admin-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-stat{padding:15px;border:1px solid #303030;border-radius:13px;background:#151515;min-width:0}
+.admin-stat small{display:block;color:#aaa;font-size:10px;line-height:1.4;min-height:28px}
+.admin-stat strong{display:block;margin-top:7px;color:#fff;font:800 24px Manrope,sans-serif;overflow-wrap:anywhere}
+.admin-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:15px;color:#888;font-size:10px}
+.admin-foot .outline-wide{width:auto;padding:10px 14px;margin:0}
+.admin-note{font-size:10px;line-height:1.6;color:#858585;margin:16px 0 4px}
+@media(max-width:520px){.admin-stat-grid{gap:7px}.admin-stat{padding:12px}.admin-stat strong{font-size:20px}.admin-foot{align-items:flex-start;flex-direction:column}}
