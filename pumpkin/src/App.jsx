@@ -114,6 +114,8 @@ export default function App() {
   const [publicRooms, setPublicRooms] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminStats, setAdminStats] = useState(null);
+  const [adminAccounts, setAdminAccounts] = useState(null);
+  const [adminAccountsLoading, setAdminAccountsLoading] = useState(false);
   const [adminLoading, setAdminLoading] = useState(false);
   const sessionIdRef = useRef(null);
   const [activeRoom, setActiveRoom] = useState(null);
@@ -190,6 +192,14 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [userId]);
+
+  const loadAdminAccounts = async () => {
+    setAdminAccountsLoading(true);
+    const { data, error } = await supabase.rpc("get_pumpkin_admin_accounts");
+    if (error) notify(error.message || "Could not load registered accounts.");
+    else setAdminAccounts(data || []);
+    setAdminAccountsLoading(false);
+  };
 
   const loadAdminStats = async () => {
     setAdminLoading(true);
@@ -491,7 +501,9 @@ export default function App() {
       {modal==="admin" && <div className="admin-dashboard"><div className="admin-heading"><div><div className="eyebrow">PUMPKIN CONTROL ROOM</div><h2>Admin analytics</h2><p>Usage and audience overview</p></div><button className="icon-button" onClick={()=>setModal("")} aria-label="Close admin"><X size={18}/></button></div>
         {adminLoading && <div className="notice">Loading analytics…</div>}
         {adminStats && <><div className="admin-stat-grid">
-          <div className="admin-stat"><small>Registered accounts</small><strong>{Number(adminStats.registered_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat admin-stat-clickable" role="button" tabIndex={0} onClick={loadAdminAccounts} onKeyDown={e=>e.key==="Enter"&&loadAdminAccounts()} title="View registered accounts"><small>Registered accounts · View list</small><strong>{Number(adminStats.registered_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Google accounts</small><strong>{Number(adminStats.google_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Email accounts</small><strong>{Number(adminStats.email_users||0).toLocaleString()}</strong></div>
           <div className="admin-stat"><small>Users who joined rooms</small><strong>{Number(adminStats.users_joined_rooms||0).toLocaleString()}</strong></div>
           <div className="admin-stat"><small>Active users · 24 hours</small><strong>{Number(adminStats.active_users_24h||0).toLocaleString()}</strong></div>
           <div className="admin-stat"><small>Active users · 30 days</small><strong>{Number(adminStats.active_users_30d||0).toLocaleString()}</strong></div>
@@ -502,6 +514,8 @@ export default function App() {
           <div className="admin-stat"><small>Runtime · last 24 hours</small><strong>{formatDuration(adminStats.runtime_24h_seconds)}</strong></div>
           <div className="admin-stat"><small>Tracked sessions</small><strong>{Number(adminStats.sessions_count||0).toLocaleString()}</strong></div>
         </div><div className="admin-foot"><span>Updated {new Date(adminStats.generated_at).toLocaleString()}</span><button className="outline-wide" onClick={loadAdminStats}>Refresh stats</button></div></>}
+        {adminAccountsLoading && <div className="notice">Loading registered accounts…</div>}
+        {adminAccounts && <section className="admin-accounts"><div className="admin-accounts-heading"><h3>Registered accounts ({adminAccounts.length})</h3><button className="outline-wide" onClick={()=>setAdminAccounts(null)}>Close list</button></div>{adminAccounts.length===0?<p>No registered accounts yet.</p>:adminAccounts.map(account=><div className="admin-account-row" key={account.id}><div><b>{account.email || "No email"}</b><small>{account.provider} · Joined {new Date(account.created_at).toLocaleDateString()}</small></div><small>Last login: {account.last_sign_in_at?new Date(account.last_sign_in_at).toLocaleString():"Never"}</small></div>)}</section>}
         <p className="admin-note">Runtime is measured from signed-in app sessions. Background time is estimated using periodic activity checks; historical usage before tracking was enabled is not included.</p>
       </div>}
       {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button">Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
