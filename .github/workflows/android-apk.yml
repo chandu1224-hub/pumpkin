@@ -80,9 +80,9 @@ jobs:
         working-directory: .
         env:
           SUPABASE_URL: https://czknlvmntxffterzwemj.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CHANDRU1224 }}
         run: |
-          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "Missing SUPABASE_SERVICE_ROLE_KEY repository secret"; exit 1; }
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "Missing CHANDRU1224 repository secret"; exit 1; }
           curl --fail-with-body --silent --show-error \
             --request POST \
             "$SUPABASE_URL/storage/v1/object/app-downloads/pumpkin.apk" \
