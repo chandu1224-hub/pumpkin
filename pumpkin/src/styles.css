@@ -816,3 +816,11 @@ button:focus-visible, input:focus-visible {
 @media(max-width:520px){.admin-stat-grid{gap:7px}.admin-stat{padding:12px}.admin-stat strong{font-size:20px}.admin-foot{align-items:flex-start;flex-direction:column}}
 
 .modal:has(.admin-dashboard){width:min(760px,calc(100vw - 28px));max-width:760px}
+
+
+/* Home settings menu */
+.settings-option{width:100%;margin-top:10px;text-decoration:none;justify-content:flex-start;min-height:48px}
+.settings-option span{font-size:17px}
+.settings-option svg{margin-left:auto}
+.settings-logout{color:#ffb4b4;border-color:#633838;background:#241515}
+.settings-option:active{transform:scale(.99)}
