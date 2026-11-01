@@ -10,7 +10,7 @@ A mobile-first social hangout PWA prototype.
 - Realtime room, participant, and message refresh
 - Mobile-first Pumpkin interface
 
-Shared YouTube playback is implemented. Hosts can search YouTube videos, select a result, and synchronise playback with room members. WebRTC video remains a planned milestone.
+Shared YouTube playback is implemented. Hosts can search YouTube videos directly inside Pumpkin, select a result, and synchronise playback with room members. Search runs through a lightweight server endpoint and does not require a Google API key. WebRTC video remains a planned milestone.
 
 ## Supabase setup
 
@@ -21,10 +21,8 @@ Shared YouTube playback is implemented. Hosts can search YouTube videos, select 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
-VITE_YOUTUBE_API_KEY=YOUR_YOUTUBE_DATA_API_KEY
 ```
 
-4. Optional song search: create a YouTube Data API v3 key in Google Cloud Console, enable YouTube Data API v3, and set `VITE_YOUTUBE_API_KEY` in your deployment environment. Restrict the key to the Pumpkin website's HTTP referrers and YouTube Data API v3. Search uses Google's free quota; quota limits apply. Pasting a YouTube video link still works without this key.
 5. Use the project's **publishable** key. Never put a `service_role` or secret key in frontend environment variables or GitHub.
 6. Install dependencies and run:
 
@@ -49,7 +47,7 @@ npm run preview
 - Anonymous users are stored in Supabase Auth. Enable CAPTCHA/Turnstile and review Auth rate limits before opening the app publicly; Supabase recommends abuse protection for anonymous sign-ins.
 - Anonymous sessions are tied to the browser. Clearing browser storage or changing devices loses that guest identity; this MVP does not yet provide account recovery.
 - Invite codes are shareable room identifiers, not a substitute for stronger moderation or abuse controls.
-- YouTube playback uses the official IFrame Player. Search requires a referrer-restricted YouTube Data API key; pasted links work without search credentials. Browser autoplay policies may require a participant to tap Play. No participant capacity is promised.
+- YouTube playback uses the official IFrame Player. Song search is handled server-side without a Google API key; because it relies on YouTube search-page data rather than a supported public search API, YouTube may change or rate-limit it. Pasting a YouTube link remains available as a fallback. Browser autoplay policies may require a participant to tap Play. No participant capacity is promised.
 
 ## Next milestones
 
