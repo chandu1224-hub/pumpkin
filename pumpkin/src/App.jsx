@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
 import RoomVideoCall from "./components/RoomVideoCall";
 import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
@@ -141,6 +144,29 @@ export default function App() {
   useEffect(() => {
     const splashTimer = window.setTimeout(() => setShowSplash(false), 2100);
     return () => window.clearTimeout(splashTimer);
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let listener;
+    CapacitorApp.addListener("appUrlOpen", async ({ url }) => {
+      if (!url?.startsWith("com.pumpkin.social://login-callback")) return;
+      try {
+        const callback = new URL(url);
+        const code = callback.searchParams.get("code");
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+        } else {
+          const message = callback.searchParams.get("error_description") || callback.searchParams.get("error");
+          if (message) throw new Error(message);
+        }
+        await Browser.close();
+      } catch (error) {
+        notify(error.message || "Google sign-in could not be completed.");
+      }
+    }).then(value => { listener = value; });
+    return () => { listener?.remove(); };
   }, []);
 
   useEffect(() => {
@@ -351,8 +377,21 @@ export default function App() {
   };
 
   const signInWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
-    if (error) notify(error.message || "Google sign-in could not start.");
+    setBusy(true);
+    try {
+      const native = Capacitor.isNativePlatform();
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: native
+          ? { redirectTo: "com.pumpkin.social://login-callback", skipBrowserRedirect: true }
+          : { redirectTo: window.location.origin }
+      });
+      if (error) throw error;
+      if (native && data?.url) await Browser.open({ url: data.url });
+      else if (native) throw new Error("Google sign-in URL was not returned.");
+    } catch (error) {
+      notify(error.message || "Google sign-in could not start.");
+    } finally { setBusy(false); }
   };
 
   const createRoom = async (e) => {
@@ -554,7 +593,7 @@ export default function App() {
         {adminAccounts && <section className="admin-accounts"><div className="admin-accounts-heading"><h3>Registered accounts ({adminAccounts.length})</h3><button className="outline-wide" onClick={()=>setAdminAccounts(null)}>Close list</button></div>{adminAccounts.length===0?<p>No registered accounts yet.</p>:adminAccounts.map(account=><div className="admin-account-row" key={account.id}><div><b>{account.email || "No email"}</b><small>{account.provider} · Joined {new Date(account.created_at).toLocaleDateString()}</small></div><small>Last login: {account.last_sign_in_at?new Date(account.last_sign_in_at).toLocaleString():"Never"}</small></div>)}</section>}
         <p className="admin-note">Runtime is measured from signed-in app sessions. Background time is estimated using periodic activity checks; historical usage before tracking was enabled is not included.</p>
       </div>}
-      {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button">Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
+      {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button" disabled={busy}>Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
       {modal==="create" && <><div className="modal-emoji">🎃</div><div className="eyebrow">START THE HANGOUT</div><h2>Create your room</h2><p>Give your space a name. Your friends can join with a code or invite link.</p><form onSubmit={createRoom}><label>Room name</label><input autoFocus value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder="Friday night hangout" maxLength={60}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><label className="visibility-label">Room visibility</label><div className="visibility-toggle"><button type="button" className={!isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(false)}><LockKeyhole size={15}/> Private</button><button type="button" className={isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(true)}><Users size={15}/> Public</button></div><small className="visibility-help">{isPublicRoom?"Anyone can discover and join this room.":"Only people with your room code or invite link can join."}</small><button className="primary-button full-button" disabled={busy||!authReady||!userId} type="submit">{busy?"Creating…":"Create my room"} <ArrowUpRight size={17}/></button></form></>}
       {modal==="join" && <><div className="modal-emoji">👋</div><div className="eyebrow">YOU'RE INVITED</div><h2>Join the room</h2><p>Enter the room code your friend shared with you.</p><form onSubmit={joinRoom}><label>Room code</label><input autoFocus value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="A1B2C3D4" maxLength={8}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><button className="primary-button full-button" disabled={busy||!authReady} type="submit">{busy?"Joining…":"Let's go"} <ArrowUpRight size={17}/></button></form></>}
       {modal==="settings" && <><div className="modal-emoji"><Settings size={30}/></div><div className="eyebrow">PUMPKIN SETTINGS</div><h2>Settings</h2><p>Manage your profile and account.</p><button className="outline-wide settings-option" onClick={()=>setModal("profile")}> <span>👤</span> Update profile <ArrowUpRight size={16}/></button><button className="outline-wide settings-option" onClick={()=>setModal("contact")}><span>✉️</span> Contact us <ArrowUpRight size={16}/></button>{userId ? <button className="outline-wide settings-option settings-logout" onClick={signOut}><span>↪</span> Log out</button> : <button className="primary-button full-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}</>}
