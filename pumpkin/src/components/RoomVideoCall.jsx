@@ -22,6 +22,7 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [remoteReady, setRemoteReady] = useState(false);
+  const [realtimeReady, setRealtimeReady] = useState(false);
 
   const attachVideos = useCallback(() => {
     if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
@@ -88,6 +89,7 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
   useEffect(() => {
     if (!roomId || !userId) return;
     let alive = true;
+    setRealtimeReady(false);
     const channel = supabase.channel(`pumpkin-call:${roomId}`, {
       config: { private: true, broadcast: { ack: true } }
     });
@@ -124,10 +126,12 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
       }
     });
     channel.subscribe(status => {
+      if (status === "SUBSCRIBED") setRealtimeReady(true);
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") notify("Could not connect to room calling. Please refresh and try again.");
     });
     return () => {
       alive = false;
+      setRealtimeReady(false);
       closePeer(false);
       supabase.removeChannel(channel);
       channelRef.current = null;
@@ -135,6 +139,7 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
   }, [roomId, userId]);
 
   const startCall = async (person) => {
+    if (!realtimeReady) return notify("Connecting to room calling. Try again in a moment.");
     if (callStatus !== "idle" || incoming) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
@@ -241,7 +246,7 @@ export default function RoomVideoCall({ roomId, userId, participants, tab, notif
                 <div className="person-row" key={person.user_id}>
                   <span className="person-avatar">{person.avatar}</span>
                   <div><b>{person.name}</b><small>Available in this room</small></div>
-                  <button className="primary-button call-start-button" disabled={callStatus !== "idle"} onClick={() => startCall(person)}><Phone size={15}/> Video call</button>
+                  <button className="primary-button call-start-button" disabled={callStatus !== "idle" || !realtimeReady} onClick={() => startCall(person)}><Phone size={15}/> Video call</button>
                 </div>
               ))}
               {participants.filter(person => person.user_id !== userId).length === 0 && <p className="empty-call-note">Invite a friend to join before starting a call.</p>}
