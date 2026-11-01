@@ -123,3 +123,7 @@ body{background:#050505;color:#f7f7f7}
 .youtube-result small{font-size:10px;color:#999;margin-top:5px}
 .youtube-result>svg{flex-shrink:0}
 @media(max-width:420px){.youtube-result img{width:92px}.youtube-result{gap:8px;padding:7px}}
+
+/* Keep the shared player mounted off-canvas when another room tab is open. */
+.music-panel.tab-hidden{position:fixed!important;left:-10000px!important;top:0!important;width:min(420px,90vw)!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important}
+@media(max-width:760px){.youtube-search-box{margin-top:2px}.youtube-search-box input{min-height:48px;font-size:16px}.youtube-search-hint{font-size:11px}.youtube-results{max-height:42dvh}.youtube-result{min-height:66px}}
