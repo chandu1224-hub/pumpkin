@@ -200,3 +200,260 @@ body{background:#050505;color:#f7f7f7}
  .call-start-button{padding:8px 10px}
 }
 @media(max-width:380px){.call-video-grid{grid-template-columns:1fr}.call-video-tile{aspect-ratio:16/10}}
+
+/* Mobile stability and interaction polish */
+html {
+  min-height: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  background: #050505;
+}
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button, a, input {
+  touch-action: manipulation;
+}
+button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+button:focus-visible, input:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+@media (max-width: 760px) {
+  .app-shell {
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+  .topbar {
+    height: calc(62px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+  .hero {
+    padding-top: clamp(30px, 7vh, 52px);
+    row-gap: 4px;
+  }
+  .hero h1 {
+    line-height: 1.04;
+    overflow-wrap: anywhere;
+  }
+  .hero-art {
+    height: clamp(245px, 66vw, 310px);
+  }
+  .room-screen {
+    min-height: calc(100dvh - 62px - env(safe-area-inset-top));
+    padding-top: 16px;
+    padding-bottom: 12px;
+  }
+  .room-heading {
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 10px;
+  }
+  .room-title {
+    min-width: 0;
+  }
+  .room-title h1 {
+    overflow-wrap: anywhere;
+    line-height: 1.12;
+  }
+  .room-share {
+    min-width: 0;
+  }
+  .code-pill, .share-button {
+    min-height: 40px;
+    justify-content: center;
+  }
+  .room-tabs {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding-bottom: 7px;
+    min-height: 64px;
+    border-radius: 16px;
+    background: rgba(17,17,17,.97);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+  .room-tab {
+    min-height: 48px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .room-tab:active, .primary-button:active, .secondary-button:active,
+  .share-button:active, .icon-button:active, .youtube-result:active {
+    transform: scale(.98);
+  }
+  .room-content {
+    min-width: 0;
+    padding-top: 14px;
+  }
+  .panel {
+    border-radius: 16px;
+  }
+  .music-panel, .pumpkin-video-panel, .chat-panel, .people-panel {
+    width: 100%;
+    min-width: 0;
+  }
+  .music-header, .video-panel-heading, .panel-heading {
+    align-items: flex-start;
+  }
+  .music-header h2, .video-panel-heading h2, .panel h2 {
+    overflow-wrap: anywhere;
+  }
+  .youtube-results, .messages {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .youtube-result {
+    min-height: 64px;
+  }
+  .chat-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: min(68dvh, 620px);
+  }
+  .messages {
+    flex: 1 1 auto;
+    min-height: 180px;
+    height: auto;
+    max-height: 48dvh;
+    padding-bottom: 18px;
+  }
+  .chat-compose {
+    position: sticky;
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    z-index: 3;
+    gap: 8px;
+    padding: 9px 0 4px;
+    background: #101010;
+  }
+  .chat-compose input {
+    min-width: 0;
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .chat-compose button {
+    flex: 0 0 48px;
+    min-height: 48px;
+  }
+  .person-row {
+    min-width: 0;
+    gap: 9px;
+  }
+  .person-row > div {
+    min-width: 0;
+    flex: 1;
+  }
+  .remove-person-button {
+    min-height: 38px;
+    flex-shrink: 0;
+  }
+  .call-mini-window {
+    top: calc(env(safe-area-inset-top) + 72px);
+    right: max(12px, env(safe-area-inset-right));
+    width: min(154px, 42vw);
+    z-index: 12;
+    border-radius: 12px;
+  }
+  .call-mini-video {
+    aspect-ratio: 4 / 3;
+  }
+  .call-incoming-toast {
+    top: calc(env(safe-area-inset-top) + 72px);
+    right: 12px;
+    left: 12px;
+    z-index: 13;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .call-video-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .call-video-tile {
+    min-width: 0;
+  }
+  .call-controls button {
+    width: 48px;
+    height: 48px;
+  }
+  .incoming-call-card > div {
+    flex: 1 1 120px;
+  }
+  .modal-backdrop {
+    align-items: end;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .modal {
+    width: 100%;
+    max-height: min(88dvh, 720px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 22px;
+    padding: 26px 22px max(24px, env(safe-area-inset-bottom));
+    animation: mobile-sheet-in .2s ease-out both;
+  }
+  .modal input {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .avatar-picker button {
+    width: 44px;
+    height: 44px;
+  }
+  .toast {
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 32px);
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+    line-height: 1.4;
+  }
+  .footer {
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+}
+@keyframes mobile-sheet-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .primary-button, .secondary-button, .share-button, .icon-button,
+  .room-tab, .youtube-result, .outline-wide {
+    transition: transform .16s ease, background-color .16s ease, border-color .16s ease, opacity .16s ease;
+  }
+  .primary-button:hover { transform: translateY(-1px); }
+}
+@media (hover: none) and (pointer: coarse) {
+  .primary-button:hover, .secondary-button:hover, .share-button:hover,
+  .youtube-result:hover { transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
+@media (max-width: 380px) {
+  .app-shell { padding-left: 13px; padding-right: 13px; }
+  .room-title h1 { font-size: 24px; }
+  .room-tab { font-size: 9px; }
+  .call-mini-window { width: min(142px, 40vw); }
+  .person-row { flex-wrap: wrap; }
+  .remove-person-button { margin-left: auto; }
+}
