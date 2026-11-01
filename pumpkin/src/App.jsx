@@ -483,6 +483,7 @@ export default function App() {
         <div className="hero-actions">
           <button className="primary-button" onClick={()=>openRoomAction("create")}><Plus size={18}/> Create a room</button>
           <button className="secondary-button" onClick={()=>openRoomAction("join")}>Join a room <ArrowUpRight size={17}/></button>
+          <a className="secondary-button download-app-button" href="https://czknlvmntxffterzwemj.supabase.co/storage/v1/object/public/app-downloads/pumpkin.apk" download="Pumpkin.apk"><ArrowUpRight size={17}/> Download Android App</a>
           {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
         </div>
         <div className="social-proof"><div className="avatar-stack"><span>🦊</span><span>🐼</span><span>🐸</span><span>🐻</span></div><span>Good times are better together.</span></div>
