@@ -59,6 +59,15 @@ jobs:
               source = source.replace(marker, permissions + marker, 1)
           if "android:windowSoftInputMode=" not in source:
               source = source.replace("<activity ", '<activity android:windowSoftInputMode="adjustResize" ', 1)
+          if 'android:scheme="com.pumpkin.social"' not in source:
+              intent_filter = """            <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="com.pumpkin.social" android:host="login-callback" />
+                      </intent-filter>
+              """
+              source = source.replace("</activity>", intent_filter + "        </activity>", 1)
           manifest.write_text(source)
           PY
 
