@@ -98,3 +98,7 @@ body{background:#050505;color:#f7f7f7}
   .music-placeholder:has(.youtube-frame){padding:10px;display:block}
   .youtube-frame{margin:0}
 }
+
+/* YouTube IFrame API player sizing and member-side playback lock */
+.youtube-frame>div{width:100%;height:100%}
+.youtube-frame.locked{pointer-events:none}
