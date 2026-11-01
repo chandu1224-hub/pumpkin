@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Sett
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 const AVATARS = ["🎃", "🦊", "🐼", "🐸", "🐻", "🐯", "🐨", "🐙"];
+const YOUTUBE_API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY || "";
 
 
 let youtubeApiLoader;
@@ -109,6 +110,9 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [youtubeInput, setYoutubeInput] = useState("");
+  const [youtubeResults, setYoutubeResults] = useState([]);
+  const [youtubeSearching, setYoutubeSearching] = useState(false);
+  const [youtubeSearchError, setYoutubeSearchError] = useState("");
   const notify = useCallback((value) => { setToast(value); window.setTimeout(() => setToast(""), 2600); }, []);
   const isHost = Boolean(activeRoom && activeRoom.created_by === userId);
   const saveProfile = () => {
@@ -228,6 +232,57 @@ export default function App() {
     finally { setBusy(false); }
   };
 
+  useEffect(() => {
+    const query = youtubeInput.trim();
+    if (!isHost || !query || /^https?:\\/\\//i.test(query) || /^[a-zA-Z0-9_-]{11}$/.test(query)) {
+      setYoutubeResults([]);
+      setYoutubeSearchError("");
+      setYoutubeSearching(false);
+      return;
+    }
+    if (!YOUTUBE_API_KEY) {
+      setYoutubeResults([]);
+      setYoutubeSearchError("YouTube search needs an API key. You can still paste a video link.");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setYoutubeSearching(true);
+      setYoutubeSearchError("");
+      try {
+        const params = new URLSearchParams({
+          part: "snippet", type: "video", maxResults: "8",
+          q: query, key: YOUTUBE_API_KEY, videoEmbeddable: "true", safeSearch: "moderate"
+        });
+        const response = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message || "YouTube search failed.");
+        setYoutubeResults((data.items || []).filter(item => item.id?.videoId).map(item => ({
+          id: item.id.videoId,
+          title: item.snippet?.title || "YouTube video",
+          channel: item.snippet?.channelTitle || "YouTube",
+          thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ""
+        })));
+      } catch (error) {
+        if (error.name !== "AbortError") setYoutubeSearchError(error.message || "YouTube search failed.");
+      } finally {
+        if (!controller.signal.aborted) setYoutubeSearching(false);
+      }
+    }, 450);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [youtubeInput, isHost]);
+
+  const chooseYoutubeVideo = async (videoId) => {
+    if (!activeRoom?.id || !isHost) return;
+    const { error } = await supabase.from("rooms").update({
+      music_video_id: videoId, music_is_playing: false, music_position_seconds: 0
+    }).eq("id", activeRoom.id);
+    if (error) return notify(error.message || "Could not share this song.");
+    setYoutubeInput("");
+    setYoutubeResults([]);
+    notify("Song shared with the room.");
+  };
+
   const syncMusic = useCallback(async (patch, silent = false) => {
     if (!activeRoom?.id || !isHost) return;
     const { error } = await supabase.from("rooms").update(patch).eq("id", activeRoom.id);
@@ -252,6 +307,7 @@ export default function App() {
     const { error } = await supabase.from("rooms").update({ music_video_id: id, music_is_playing: false, music_position_seconds: 0 }).eq("id", activeRoom.id);
     if (error) return notify(error.message || "Could not set the room soundtrack.");
     setYoutubeInput("");
+    setYoutubeResults([]);
     notify("Shared soundtrack updated.");
   };
 
@@ -318,7 +374,7 @@ export default function App() {
       </div>
       <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>
       <div className="room-content">
-        {tab==="music" && <div className="music-panel panel"><div className="panel-heading"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Set the mood.</h2><p>Pick a song and let the room vibe.</p></div><span className="big-note">♫</span></div><div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song playing yet</h3><p>{isHost ? "Add a YouTube link and everyone in the room will see it." : "The host has not added a soundtrack yet."}</p></div></>}</div>{isHost && <><form className="youtube-add" onSubmit={addYoutubeVideo}><input value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Paste a YouTube video link..." aria-label="YouTube video link"/><button type="submit" disabled={!youtubeInput.trim()}><Plus size={17}/> Add</button></form>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current video</button>}</>}<div className="notice"><LockKeyhole size={15}/> Official YouTube player. The host controls playback and the room follows along.</div></div>}
+        {tab==="music" && <div className="music-panel panel"><div className="panel-heading"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Set the mood.</h2><p>Pick a song and let the room vibe.</p></div><span className="big-note">♫</span></div><div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song playing yet</h3><p>{isHost ? "Add a YouTube link and everyone in the room will see it." : "The host has not added a soundtrack yet."}</p></div></>}</div>{isHost && <><form className="youtube-add" onSubmit={addYoutubeVideo}><input value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Search songs or paste a YouTube link..." aria-label="Search songs or paste a YouTube link"/><button type="submit" disabled={!youtubeInput.trim()}><Plus size={17}/> Add link</button></form>{youtubeSearching && <div className="youtube-search-status">Searching YouTube…</div>}{youtubeSearchError && <div className="youtube-search-status">{youtubeSearchError}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="YouTube search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current video</button>}</>}<div className="notice"><LockKeyhole size={15}/> Official YouTube player. The host controls playback and the room follows along.</div></div>}
         {tab==="chat" && <div className="chat-panel panel"><div className="panel-heading"><div><div className="eyebrow">ROOM CONVERSATION</div><h2>Say something.</h2><p>Keep the good energy going.</p></div><MessageCircle className="heading-art"/></div><div className="messages">{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>💬</span><b>It's quiet in here...</b><small>Break the ice with the first message.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Type a message..." aria-label="Message"/><button type="submit" disabled={!message.trim()}><Send size={17}/></button></form><div className="notice">Messages are shared with members of this room.</div></div>}
         {tab==="video" && <div className="panel feature-coming"><div className="coming-icon"><Video size={30}/></div><div className="eyebrow">FACE-TO-FACE TIME</div><h2>See you soon.</h2><p>Camera, microphone, and group video calling will be added with WebRTC.</p><button className="outline-wide" onClick={()=>notify("Video calling is planned for a later milestone.")}>Coming in a later build</button></div>}
         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
