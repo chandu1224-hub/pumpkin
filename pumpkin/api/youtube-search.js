@@ -9,14 +9,27 @@ export default async function handler(req, res) {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
       "Accept-Language": "en-US,en;q=0.9"
     }});
-    if (!response.ok) throw new Error("YouTube search failed");
+    if (!response.ok) throw new Error("YouTube search request failed: " + response.status);
     const html = await response.text();
-    const marker = "ytInitialData = ";
-    const start = html.indexOf(marker);
-    if (start < 0) throw new Error("Search data unavailable");
-    const jsonStart = start + marker.length;
-    const jsonEnd = html.indexOf(";</script>", jsonStart);
-    if (jsonEnd < 0) throw new Error("Search data incomplete");
+    const marker = "ytInitialData";
+    const markerAt = html.indexOf(marker);
+    if (markerAt < 0) throw new Error("YouTube search data was not present in the response");
+    const jsonStart = html.indexOf("{", markerAt + marker.length);
+    if (jsonStart < 0) throw new Error("YouTube search data was incomplete");
+    let depth = 0, inString = false, escaped = false, jsonEnd = -1;
+    for (let i = jsonStart; i < html.length; i++) {
+      const ch = html[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inString = false;
+        continue;
+      }
+      if (ch === "\"") inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}") { depth--; if (depth === 0) { jsonEnd = i + 1; break; } }
+    }
+    if (jsonEnd < 0) throw new Error("YouTube search data could not be read");
     const data = JSON.parse(html.slice(jsonStart, jsonEnd));
     const renderers = [];
     const walk = (value) => {
@@ -25,14 +38,15 @@ export default async function handler(req, res) {
       for (const child of Object.values(value)) walk(child);
     };
     walk(data);
-    const items = renderers.slice(0, 12).map((video) => ({
+    const items = renderers.map((video) => ({
       id: video.videoId,
-      title: (video.title?.runs || []).map((part) => part.text || "").join("") || "YouTube video",
+      title: (video.title?.runs || []).map((part) => part.text || "").join("") || video.title?.simpleText || "YouTube video",
       channel: (video.ownerText?.runs || video.shortBylineText?.runs || []).map((part) => part.text || "").join("") || "YouTube",
       thumbnail: (video.thumbnail?.thumbnails || []).slice(-1)[0]?.url || ""
-    })).filter((item) => /^[a-zA-Z0-9_-]{11}$/.test(item.id));
+    })).filter((item) => /^[a-zA-Z0-9_-]{11}$/.test(item.id)).slice(0, 12);
     return res.status(200).setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=300").json({ items });
-  } catch {
-    return res.status(502).json({ error: "Song search is temporarily unavailable. You can still paste a YouTube video link." });
+  } catch (error) {
+    console.error("Pumpkin YouTube search failed:", error?.message || error);
+    return res.status(502).json({ error: "YouTube search is temporarily unavailable. Please try again or paste a video link." });
   }
 }
