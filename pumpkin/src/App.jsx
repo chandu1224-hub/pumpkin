@@ -356,8 +356,8 @@ export default function App() {
         <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
         <div className="room-title"><div className="eyebrow"><span className="live-dot"/> YOUR ROOM</div><h1>{activeRoom?.name}</h1><p>Make yourself at home.</p></div>
         <div className="room-share"><button className="code-pill" onClick={()=>copy(activeRoom?.code,"Room code")}>{activeRoom?.code} <Copy size={14}/></button><button className="share-button" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={16}/> Invite</button></div>
-      </div>
-      <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>}
+      </div>}
+      {tab !== "chat" && <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>setTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>}
       {activeRoom?.id && <RoomVideoCall
         roomId={activeRoom.id}
         userId={userId}
