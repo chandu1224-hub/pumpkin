@@ -754,3 +754,47 @@ button:focus-visible, input:focus-visible {
   from { opacity: 0; transform: translate3d(0, 7px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
+
+
+/* Pumpkin launch splash */
+.pumpkin-splash{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#050505;animation:splash-fade-out .45s ease 1.65s forwards}
+.splash-logo{font-size:82px;line-height:1;filter:grayscale(1);animation:splash-pop .65s cubic-bezier(.2,.8,.2,1) both}
+.splash-name{margin-top:17px;font:800 34px Manrope,sans-serif;letter-spacing:-1.7px;color:#fff}
+.splash-name span{color:#aaa}
+.splash-byline{margin-top:8px;color:#b7b7b7;font-size:13px;letter-spacing:.5px}
+.splash-loader{width:72px;height:2px;margin-top:30px;background:#333;overflow:hidden;border-radius:4px;position:relative}
+.splash-loader:after{content:"";position:absolute;inset:0;background:#fff;transform:translateX(-100%);animation:splash-load 1.15s ease .15s forwards}
+@keyframes splash-pop{from{opacity:0;transform:translateY(14px) scale(.85)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes splash-load{to{transform:translateX(0)}}
+@keyframes splash-fade-out{to{opacity:0;visibility:hidden;pointer-events:none}}
+/* Account, public room and visibility controls */
+.auth-google{margin-top:12px}
+.auth-switch{display:block;width:100%;margin-top:14px;border:0;background:none;color:#bbb;font-size:12px;padding:9px}
+.visibility-toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.visibility-toggle button{min-height:44px;border:1px solid #383838;border-radius:10px;background:#181818;color:#aaa;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:700}
+.visibility-toggle button.selected{background:#fff;color:#050505;border-color:#fff}
+.visibility-help{color:#999;font-size:10px;line-height:1.5}
+.public-rooms{margin-top:26px;padding:18px;border:1px solid #292929;border-radius:16px;background:#101010;max-width:480px}
+.public-rooms h2{font:800 19px Manrope,sans-serif;margin:10px 0}
+.public-rooms>p{font-size:12px;color:#999}
+.public-room-list{display:flex;flex-direction:column;gap:8px}
+.public-room-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid #303030;border-radius:11px;background:#171717}
+.public-room-card b,.public-room-card small{display:block}
+.public-room-card b{font-size:12px}
+.public-room-card small{font-size:10px;color:#999;margin-top:4px}
+.public-room-card button{border:0;border-radius:8px;padding:9px 13px;background:#fff;color:#050505;font-size:11px;font-weight:700}
+.public-room-card button:disabled{opacity:.5}
+.footer sup{font-size:8px;vertical-align:super;margin-left:1px}
+.chat-room-action{width:40px;height:40px;border:0;border-radius:50%;background:#1b1b1b;color:#fff;display:grid;place-items:center;flex:0 0 40px}
+.chat-room-action:first-of-type{margin-left:auto}
+.youtube-search-row{display:flex;align-items:stretch;gap:8px}
+.youtube-search-row input{flex:1;min-width:0}
+.youtube-search-row button{width:46px;min-width:46px;border:0;border-radius:10px;background:#fff;color:#050505;display:grid;place-items:center}
+@media(max-width:760px){
+ .youtube-search-row{position:sticky;top:0;z-index:5;background:#101010;padding:3px 0}
+ .youtube-search-row input{min-height:48px;font-size:16px}
+ .youtube-search-row button{min-height:48px}
+ .public-rooms{margin-top:22px}
+ .chat-topbar{gap:7px}
+ .chat-room-action{width:36px;height:36px;flex-basis:36px}
+}
