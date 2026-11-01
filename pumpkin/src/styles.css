@@ -824,3 +824,41 @@ button:focus-visible, input:focus-visible {
 .settings-option svg{margin-left:auto}
 .settings-logout{color:#ffb4b4;border-color:#633838;background:#241515}
 .settings-option:active{transform:scale(.99)}
+
+
+/* Chat reliability: keep newest messages visible and keep the call picture-in-picture above the keyboard */
+.message-receipt {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
+  color: rgba(255,255,255,.72);
+  font-size: 9px;
+  line-height: 1;
+}
+.chat-room-meta span {
+  min-height: 13px;
+  color: #c8a0e8;
+}
+@media (max-width: 760px) {
+  .app-shell:has(.room-screen.chat-mode) {
+    overflow: visible;
+    overscroll-behavior: none;
+  }
+  .room-screen.chat-mode,
+  .chat-room-content,
+  .chat-panel-full {
+    overscroll-behavior: none;
+  }
+  .call-mini-window {
+    position: fixed !important;
+    top: calc(env(safe-area-inset-top) + 74px) !important;
+    right: max(10px, env(safe-area-inset-right)) !important;
+    z-index: 50 !important;
+    transform: translateZ(0);
+    contain: layout paint;
+    max-height: 34dvh;
+  }
+  .call-mini-video {
+    max-height: 20dvh;
+  }
+}
