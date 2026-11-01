@@ -107,6 +107,7 @@ export default function App() {
   const [displayName, setDisplayName] = useState(localStorage.getItem("pumpkin_name") || "");
   const [avatar, setAvatar] = useState(localStorage.getItem("pumpkin_avatar") || "🎃");
   const [userId, setUserId] = useState(null);
+  const [authUser, setAuthUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState("");
   const [authMode, setAuthMode] = useState("login");
@@ -161,6 +162,7 @@ export default function App() {
           if (sessionError) throw sessionError;
           if (!data.session?.user) throw new Error("Google sign-in returned without an active session.");
           setUserId(data.session.user.is_anonymous ? null : data.session.user.id);
+          setAuthUser(data.session.user.is_anonymous ? null : data.session.user);
           setModal("");
           notify("Signed in successfully.");
         } else {
@@ -186,7 +188,7 @@ export default function App() {
     supabase.auth.getSession().then(async ({ data, error }) => {
       if (error) throw error;
       if (data.session?.user?.is_anonymous) await supabase.auth.signOut();
-      if (alive) { setUserId(data.session?.user && !data.session.user.is_anonymous ? data.session.user.id : null); setAuthReady(true); }
+      if (alive) { const signedInUser = data.session?.user && !data.session.user.is_anonymous ? data.session.user : null; setUserId(signedInUser?.id || null); setAuthUser(signedInUser); setAuthReady(true); }
     }).catch(error => {
       if (alive) { setAuthError(error.message || "Could not load your session."); setAuthReady(true); }
     });
@@ -194,6 +196,7 @@ export default function App() {
       if (alive) {
         const signedInUser = session?.user && !session.user.is_anonymous ? session.user.id : null;
         setUserId(signedInUser);
+        setAuthUser(session?.user && !session.user.is_anonymous ? session.user : null);
         if (signedInUser) setModal("");
       }
     });
@@ -365,6 +368,7 @@ export default function App() {
     const { error } = await supabase.auth.signOut();
     if (error) return notify(error.message || "Could not log out.");
     setUserId(null);
+    setAuthUser(null);
     setActiveRoom(null);
     setScreen("home");
     setModal("");
@@ -533,7 +537,7 @@ export default function App() {
         <div className="hero-actions">
           <button className="primary-button" onClick={()=>openRoomAction("create")}><Plus size={18}/> Create a room</button>
           <button className="secondary-button" onClick={()=>openRoomAction("join")}>Join a room <ArrowUpRight size={17}/></button>
-          <a className="secondary-button download-app-button" href="https://czknlvmntxffterzwemj.supabase.co/storage/v1/object/public/app-downloads/pumpkin.apk" download="Pumpkin.apk"><ArrowUpRight size={17}/> Download Android App</a>
+          {!Capacitor.isNativePlatform() && <a className="secondary-button download-app-button" href="https://czknlvmntxffterzwemj.supabase.co/storage/v1/object/public/app-downloads/pumpkin.apk" download="Pumpkin.apk"><ArrowUpRight size={17}/> Download Android App</a>}
           {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
         </div>
         <div className="social-proof"><div className="avatar-stack"><span>🦊</span><span>🐼</span><span>🐸</span><span>🐻</span></div><span>Good times are better together.</span></div>
@@ -607,7 +611,7 @@ export default function App() {
       {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button" disabled={busy}>Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
       {modal==="create" && <><div className="modal-emoji">🎃</div><div className="eyebrow">START THE HANGOUT</div><h2>Create your room</h2><p>Give your space a name. Your friends can join with a code or invite link.</p><form onSubmit={createRoom}><label>Room name</label><input autoFocus value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder="Friday night hangout" maxLength={60}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><label className="visibility-label">Room visibility</label><div className="visibility-toggle"><button type="button" className={!isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(false)}><LockKeyhole size={15}/> Private</button><button type="button" className={isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(true)}><Users size={15}/> Public</button></div><small className="visibility-help">{isPublicRoom?"Anyone can discover and join this room.":"Only people with your room code or invite link can join."}</small><button className="primary-button full-button" disabled={busy||!authReady||!userId} type="submit">{busy?"Creating…":"Create my room"} <ArrowUpRight size={17}/></button></form></>}
       {modal==="join" && <><div className="modal-emoji">👋</div><div className="eyebrow">YOU'RE INVITED</div><h2>Join the room</h2><p>Enter the room code your friend shared with you.</p><form onSubmit={joinRoom}><label>Room code</label><input autoFocus value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="A1B2C3D4" maxLength={8}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><button className="primary-button full-button" disabled={busy||!authReady} type="submit">{busy?"Joining…":"Let's go"} <ArrowUpRight size={17}/></button></form></>}
-      {modal==="settings" && <><div className="modal-emoji"><Settings size={30}/></div><div className="eyebrow">PUMPKIN SETTINGS</div><h2>Settings</h2><p>Manage your profile and account.</p><button className="outline-wide settings-option" onClick={()=>setModal("profile")}> <span>👤</span> Update profile <ArrowUpRight size={16}/></button><button className="outline-wide settings-option" onClick={()=>setModal("contact")}><span>✉️</span> Contact us <ArrowUpRight size={16}/></button>{userId ? <button className="outline-wide settings-option settings-logout" onClick={signOut}><span>↪</span> Log out</button> : <button className="primary-button full-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}</>}
+      {modal==="settings" && <><div className="modal-emoji"><Settings size={30}/></div><div className="eyebrow">PUMPKIN SETTINGS</div><h2>Settings</h2><p>Manage your profile and account.</p>{userId && <div className="notice"><span>Signed in as</span><br/><b>{authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || authUser?.email?.split("@")[0] || "Google account"}</b><br/><span>{authUser?.email || "Email unavailable"}</span></div>}<button className="outline-wide settings-option" onClick={()=>setModal("profile")}> <span>👤</span> Update profile <ArrowUpRight size={16}/></button><button className="outline-wide settings-option" onClick={()=>setModal("contact")}><span>✉️</span> Contact us <ArrowUpRight size={16}/></button>{userId ? <button className="outline-wide settings-option settings-logout" onClick={signOut}><span>↪</span> Log out</button> : <button className="primary-button full-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}</>}
       {modal==="contact" && <><div className="modal-emoji">✉️</div><div className="eyebrow">WE'RE HERE TO HELP</div><h2>Contact us</h2><p>Our support contact details will appear here. Share the email address you want Pumpkin users to reach, and I can connect this option.</p><button className="outline-wide" onClick={()=>setModal("settings")}><ArrowLeft size={16}/> Back to settings</button></>}
       {modal==="profile" && <><div className="modal-emoji">{avatar}</div><div className="eyebrow">YOUR LITTLE PROFILE</div><h2>Make it yours.</h2><p>Choose a name and avatar for your hangouts.</p><form onSubmit={e=>{e.preventDefault();saveProfile();setModal("");notify("Profile saved");}}><label>Display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your name" maxLength={32}/><label>Pick your avatar</label><div className="avatar-picker">{AVATARS.map(a=><button type="button" className={avatar===a?"chosen":""} onClick={()=>setAvatar(a)} key={a}>{a}</button>)}</div><button className="primary-button full-button" type="submit">Save profile <Check size={17}/></button></form></>}
     </div></div>}
