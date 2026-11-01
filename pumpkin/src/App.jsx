@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import RoomVideoCall from "./components/RoomVideoCall";
-import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 const AVATARS = ["🎃", "🦊", "🐼", "🐸", "🐻", "🐯", "🐨", "🐙"];
@@ -104,6 +104,11 @@ export default function App() {
   const [userId, setUserId] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [authMode, setAuthMode] = useState("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [isPublicRoom, setIsPublicRoom] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
   const [activeRoom, setActiveRoom] = useState(null);
   const [tab, setTab] = useState("music");
   const [message, setMessage] = useState("");
@@ -124,24 +129,22 @@ export default function App() {
   };
 
   useEffect(() => {
+    const splashTimer = window.setTimeout(() => setShowSplash(false), 2100);
+    return () => window.clearTimeout(splashTimer);
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     if (!isSupabaseConfigured) {
       setAuthError("Add your Supabase URL and publishable key to the deployment environment.");
       setAuthReady(true);
       return;
     }
-    (async () => {
-      const { data, error } = await supabase.auth.getSession();
+    supabase.auth.getSession().then(({ data, error }) => {
       if (error) throw error;
-      let session = data.session;
-      if (!session) {
-        const { data: guest, error: guestError } = await supabase.auth.signInAnonymously();
-        if (guestError) throw guestError;
-        session = guest.session;
-      }
-      if (alive) { setUserId(session.user.id); setAuthReady(true); }
-    })().catch((error) => {
-      if (alive) { setAuthError(error.message || "Guest sign-in failed."); setAuthReady(true); }
+      if (alive) { setUserId(data.session?.user?.id || null); setAuthReady(true); }
+    }).catch(error => {
+      if (alive) { setAuthError(error.message || "Could not load your session."); setAuthReady(true); }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (alive) setUserId(session?.user?.id || null);
@@ -216,15 +219,35 @@ export default function App() {
     catch { notify("Copy failed. Please copy it manually."); }
   };
 
+  const authenticate = async (e) => {
+    e.preventDefault();
+    if (!authEmail.trim() || !authPassword) return notify("Enter your email and password.");
+    setBusy(true);
+    try {
+      const result = authMode === "signup"
+        ? await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword })
+        : await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
+      if (result.error) throw result.error;
+      if (authMode === "signup" && !result.data.session) notify("Check your email to confirm your account, then log in.");
+      else { setModal(""); notify("You are signed in."); }
+    } catch (error) { notify(error.message || "Authentication failed."); }
+    finally { setBusy(false); }
+  };
+
+  const signInWithGoogle = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+    if (error) notify(error.message || "Google sign-in could not start.");
+  };
+
   const createRoom = async (e) => {
     e.preventDefault();
     if (!userId) return notify("Guest session is not ready yet.");
     setBusy(true);
     try {
-      const { data, error } = await supabase.rpc("create_room", {p_name:roomName.trim() || "The Hangout",p_display_name:saveProfile(),p_avatar:avatar});
+      const { data, error } = await supabase.rpc("create_room", {p_name:roomName.trim() || "The Hangout",p_display_name:saveProfile(),p_avatar:avatar,p_is_public:isPublicRoom});
       if (error) throw error;
       await enterRoom(Array.isArray(data) ? data[0].room_id : data.room_id);
-      setModal(""); setRoomName("");
+      setModal(""); setRoomName(""); setIsPublicRoom(false);
     } catch (error) { notify(error.message || "Room creation failed."); }
     finally { setBusy(false); }
   };
@@ -307,12 +330,23 @@ export default function App() {
     await loadRoom(activeRoom.id);
   };
 
-  const leaveRoom = () => { setActiveRoom(null); setScreen("home"); history.replaceState({}, "", location.pathname); };
+  const leaveRoom = () => { setActiveRoom(null); setScreen("home"); setTab("music"); setModal(""); history.replaceState({}, "", location.pathname); };
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (modal) { setModal(""); return; }
+      if (screen === "room" && tab !== "music") { setTab("music"); return; }
+      if (screen === "room") { leaveRoom(); return; }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [modal, screen, tab]);
   const backendNotice = authError.toLowerCase().includes("anonymous")
     ? "Enable Anonymous Sign-Ins in Supabase Authentication settings, then reload."
     : authError;
 
   return <main className="app-shell">
+    {showSplash && <div className="pumpkin-splash"><div className="splash-logo">🎃</div><div className="splash-name">pumpkin<span>.</span></div><div className="splash-byline">Pumpkin by Chandru</div><div className="splash-loader"/></div>}
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     {!(screen === "room" && tab === "chat") && <header className="topbar">
       <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
@@ -328,10 +362,11 @@ export default function App() {
         <h1>Your friends.<br/><span>Your music.</span><br/>Your space.</h1>
         <p className="hero-sub">A little place on the internet to get together, share a song, and make a moment.</p>
         {backendNotice && <div className="notice"><LockKeyhole size={15}/>{backendNotice}</div>}
-        {!authReady && <div className="notice"><span className="live-dot"/> Connecting your guest session…</div>}
+        {!authReady && <div className="notice"><span className="live-dot"/> Checking your account…</div>}
         <div className="hero-actions">
           <button className="primary-button" disabled={!userId} onClick={()=>setModal("create")}><Plus size={18}/> Create a room</button>
           <button className="secondary-button" disabled={!userId} onClick={()=>setModal("join")}>Join a room <ArrowUpRight size={17}/></button>
+          {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
         </div>
         <div className="social-proof"><div className="avatar-stack"><span>🦊</span><span>🐼</span><span>🐸</span><span>🐻</span></div><span>Good times are better together.</span></div>
       </div>
@@ -352,7 +387,7 @@ export default function App() {
         <button className="chat-back-button" onClick={()=>setTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
         <div className="chat-room-avatar">🎃</div>
         <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{activeRoom?.participants?.length || 0} participants</span></div>
-        <button className="chat-room-action" onClick={()=>setTab("people")} aria-label="View participants"><Users size={20}/></button>
+        <button className="chat-room-action" onClick={()=>setTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>setTab("people")} aria-label="View participants"><Users size={20}/></button>
       </div> : <div className="room-heading">
         <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
         <div className="room-title"><div className="eyebrow"><span className="live-dot"/> YOUR ROOM</div><h1>{activeRoom?.name}</h1><p>Make yourself at home.</p></div>
@@ -368,7 +403,7 @@ export default function App() {
         onKicked={() => { setActiveRoom(null); setScreen("home"); history.replaceState({}, "", location.pathname); notify("The host removed you from this room."); }}
       />}
       <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
-        <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className="youtube-search-status">{youtubeSearchError}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
+        <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className="youtube-search-status">{youtubeSearchError}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
         {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages">{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Message..." aria-label="Message"/><button type="submit" disabled={!message.trim()} aria-label="Send message"><Send size={18}/></button></form></div>}
         
         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
@@ -376,11 +411,12 @@ export default function App() {
       {tab !== "chat" && <div className="room-footnote"><span className="live-dot"/> Room is open <span>·</span> Invite friends to join the fun</div>}
     </section>}
 
-    {!(screen === "room" && tab === "chat") && <footer className="footer"><span>🎃 pumpkin</span><span>Made for moments together.</span><span>EARLY ACCESS · 2026</span></footer>}
+    {!(screen === "room" && tab === "chat") && <footer className="footer"><span>🎃 pumpkin</span><span>Made for moments together.</span><span>Made by Chandu<sup>®</sup></span></footer>}
 
     {modal && <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setModal("")}><div className="modal">
       <button className="modal-close" onClick={()=>setModal("")}><X size={18}/></button>
-      {modal==="create" && <><div className="modal-emoji">🎃</div><div className="eyebrow">START THE HANGOUT</div><h2>Create your room</h2><p>Give your space a name. Your friends can join with a code or invite link.</p><form onSubmit={createRoom}><label>Room name</label><input autoFocus value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder="Friday night hangout" maxLength={60}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><button className="primary-button full-button" disabled={busy||!authReady} type="submit">{busy?"Creating…":"Create my room"} <ArrowUpRight size={17}/></button></form></>}
+      {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button">Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
+      {modal==="create" && <><div className="modal-emoji">🎃</div><div className="eyebrow">START THE HANGOUT</div><h2>Create your room</h2><p>Give your space a name. Your friends can join with a code or invite link.</p><form onSubmit={createRoom}><label>Room name</label><input autoFocus value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder="Friday night hangout" maxLength={60}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><label className="visibility-label">Room visibility</label><div className="visibility-toggle"><button type="button" className={!isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(false)}><LockKeyhole size={15}/> Private</button><button type="button" className={isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(true)}><Users size={15}/> Public</button></div><small className="visibility-help">{isPublicRoom?"Anyone can discover and join this room.":"Only people with your room code or invite link can join."}</small><button className="primary-button full-button" disabled={busy||!authReady||!userId} type="submit">{busy?"Creating…":"Create my room"} <ArrowUpRight size={17}/></button></form></>}
       {modal==="join" && <><div className="modal-emoji">👋</div><div className="eyebrow">YOU'RE INVITED</div><h2>Join the room</h2><p>Enter the room code your friend shared with you.</p><form onSubmit={joinRoom}><label>Room code</label><input autoFocus value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="A1B2C3D4" maxLength={8}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><button className="primary-button full-button" disabled={busy||!authReady} type="submit">{busy?"Joining…":"Let's go"} <ArrowUpRight size={17}/></button></form></>}
       {modal==="profile" && <><div className="modal-emoji">{avatar}</div><div className="eyebrow">YOUR LITTLE PROFILE</div><h2>Make it yours.</h2><p>Choose a name and avatar for your hangouts.</p><form onSubmit={e=>{e.preventDefault();saveProfile();setModal("");notify("Profile saved");}}><label>Display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your name" maxLength={32}/><label>Pick your avatar</label><div className="avatar-picker">{AVATARS.map(a=><button type="button" className={avatar===a?"chosen":""} onClick={()=>setAvatar(a)} key={a}>{a}</button>)}</div><button className="primary-button full-button" type="submit">Save profile <Check size={17}/></button></form></>}
     </div></div>}
