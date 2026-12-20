@@ -919,3 +919,30 @@ button:focus-visible, input:focus-visible {
   .chat-panel-full .message-row,
   .new-messages-pill { animation: none; }
 }
+
+.chat-date-separator {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 8px 0 3px;
+  color: #a99bb5;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .2px;
+}
+.chat-date-separator span {
+  padding: 5px 11px;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 999px;
+  background: rgba(255,255,255,.045);
+}
+.chat-panel-full .message-row.grouped { margin-top: -8px; }
+.chat-panel-full .message-row.grouped .message-body { border-radius: 13px 17px 17px 5px; }
+.chat-panel-full .message-row.mine.grouped .message-body { border-radius: 17px 13px 5px 17px; }
+.chat-panel-full .message-avatar.avatar-spacer { visibility: hidden; }
+.chat-panel-full .message-body .grouped-time {
+  display: block;
+  margin: -2px 0 4px;
+  color: rgba(255,255,255,.48);
+  font-size: 9px;
+}
