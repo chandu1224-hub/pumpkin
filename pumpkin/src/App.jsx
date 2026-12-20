@@ -162,6 +162,21 @@ export default function App() {
   };
 
   useEffect(() => {
+    const viewport = window.visualViewport;
+    const updateViewportHeight = () => document.documentElement.style.setProperty("--pumpkin-viewport-height", `${viewport?.height || window.innerHeight}px`);
+    updateViewportHeight();
+    viewport?.addEventListener("resize", updateViewportHeight);
+    viewport?.addEventListener("scroll", updateViewportHeight);
+    window.addEventListener("resize", updateViewportHeight);
+    return () => {
+      viewport?.removeEventListener("resize", updateViewportHeight);
+      viewport?.removeEventListener("scroll", updateViewportHeight);
+      window.removeEventListener("resize", updateViewportHeight);
+      document.documentElement.style.removeProperty("--pumpkin-viewport-height");
+    };
+  }, []);
+
+  useEffect(() => {
     const splashTimer = window.setTimeout(() => setShowSplash(false), 2100);
     return () => window.clearTimeout(splashTimer);
   }, []);
@@ -688,7 +703,7 @@ export default function App() {
     const clientId = crypto.randomUUID();
     const pending = {
       id:clientId, client_id:clientId, room_id:activeRoom.id,
-      sender_id:userId, name:displayName || "You", avatar, text:body,
+      sender_id:userId, name:displayName || "You", avatar, avatar_image_url:profileImageUrl, text:body,
       client_created_at:new Date().toISOString(), time:new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),
       status:"sending"
     };
