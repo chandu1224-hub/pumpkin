@@ -361,7 +361,25 @@ export default function App() {
       })
       .on("postgres_changes", {event:"INSERT",schema:"public",table:"messages",filter:`room_id=eq.${activeRoom.id}`}, payload => {
         if (payload.new?.sender_id !== userId && payload.new?.id) chatStatusChannelRef.current?.send({ type: "broadcast", event: "receipt", payload: { userId, messageId: payload.new.id, status: "delivered" } });
-        refresh();
+        const incoming = payload.new;
+        const pending = pendingMessagesRef.current.find(item =>
+          item.room_id === activeRoom.id &&
+          item.sender_id === incoming.sender_id &&
+          item.text === incoming.body
+        );
+        if (pending) {
+          pendingMessagesRef.current = pendingMessagesRef.current.filter(item => item.client_id !== pending.client_id);
+          setActiveRoom(current => current?.id === activeRoom.id ? {
+            ...current,
+            messages: current.messages.map(item => item.client_id === pending.client_id ? {
+              ...item, id:incoming.id, created_at:incoming.created_at,
+              time:new Date(incoming.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),
+              status:"sent", client_id:undefined
+            } : item)
+          } : current);
+        } else {
+          refresh();
+        }
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
