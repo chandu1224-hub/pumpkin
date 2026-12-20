@@ -127,6 +127,10 @@ export default function App() {
   const [tab, setTab] = useState("music");
   const [message, setMessage] = useState("");
   const messagesRef = useRef(null);
+  const messageInputRef = useRef(null);
+  const pendingMessagesRef = useRef([]);
+  const shouldStickToBottomRef = useRef(true);
+  const [showNewMessages, setShowNewMessages] = useState(false);
   const chatStatusChannelRef = useRef(null);
   const typingTimerRef = useRef(null);
   const [remoteTyping, setRemoteTyping] = useState(false);
@@ -314,12 +318,17 @@ export default function App() {
       ...r.data,
       host: people.find(x => x.role === "host")?.display_name || "Host",
       participants: people.map(x => ({ id:x.id, user_id:x.user_id, name:x.display_name, avatar:x.avatar, role:x.role })),
-      messages: (m.data || []).map(x => ({
-        id:x.id, sender_id:x.sender_id,
-        name:peopleMap[x.sender_id]?.display_name || "Guest",
-        avatar:peopleMap[x.sender_id]?.avatar || "🎃",
-        text:x.body, time:new Date(x.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
-      }))
+      messages: [
+        ...(m.data || []).map(x => ({
+          id:x.id, sender_id:x.sender_id,
+          name:peopleMap[x.sender_id]?.display_name || "Guest",
+          avatar:peopleMap[x.sender_id]?.avatar || "🎃",
+          text:x.body, created_at:x.created_at,
+          time:new Date(x.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),
+          status:"sent"
+        })),
+        ...pendingMessagesRef.current.filter(x => x.room_id === id && !((m.data || []).some(row => row.id === x.id)))
+      ].sort((a,b) => new Date(a.created_at || a.client_created_at).getTime() - new Date(b.created_at || b.client_created_at).getTime())
     };
     setActiveRoom(room);
     return room;
@@ -548,14 +557,30 @@ export default function App() {
     });
   }, [tab, activeRoom?.messages, userId]);
 
+  const scrollChatToBottom = useCallback((behavior = "smooth") => {
+    const list = messagesRef.current;
+    if (!list) return;
+    list.scrollTo({ top: list.scrollHeight, behavior });
+    shouldStickToBottomRef.current = true;
+    setShowNewMessages(false);
+  }, []);
+
+  const handleChatScroll = () => {
+    const list = messagesRef.current;
+    if (!list) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
+    shouldStickToBottomRef.current = atBottom;
+    if (atBottom) setShowNewMessages(false);
+  };
+
   useEffect(() => {
     if (tab !== "chat" || !messagesRef.current) return;
     const frame = requestAnimationFrame(() => {
-      const list = messagesRef.current;
-      if (list) list.scrollTo({ top: list.scrollHeight, behavior: "auto" });
+      if (shouldStickToBottomRef.current) scrollChatToBottom("smooth");
+      else setShowNewMessages(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [tab, activeRoom?.messages?.length, activeRoom?.messages?.[activeRoom?.messages?.length - 1]?.id]);
+  }, [tab, activeRoom?.messages?.length, activeRoom?.messages?.[activeRoom?.messages?.length - 1]?.id, scrollChatToBottom]);
 
   const handleChatTyping = (value) => {
     setMessage(value);
@@ -569,15 +594,46 @@ export default function App() {
     }, 1800);
   };
 
-  const sendMessage = async (e) => {
+  const persistChatMessage = async (pending) => {
+    const { data, error } = await supabase.from("messages")
+      .insert({room_id:pending.room_id,sender_id:pending.sender_id,body:pending.text})
+      .select("id,sender_id,body,created_at").single();
+    if (error) {
+      pendingMessagesRef.current = pendingMessagesRef.current.map(item => item.client_id === pending.client_id ? {...item,status:"failed",error:error.message} : item);
+      setActiveRoom(current => current?.id === pending.room_id ? {...current,messages:current.messages.map(item=>item.client_id===pending.client_id?{...item,status:"failed",error:error.message}:item)} : current);
+      return;
+    }
+    pendingMessagesRef.current = pendingMessagesRef.current.filter(item => item.client_id !== pending.client_id);
+    setActiveRoom(current => current?.id === pending.room_id ? {...current,messages:current.messages.map(item=>item.client_id===pending.client_id?{...item,id:data.id,created_at:data.created_at,time:new Date(data.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),status:"sent",client_id:undefined}:item)} : current);
+    setMessageStatuses(current => ({...current,[data.id]:"sent"}));
+  };
+
+  const sendMessage = (e) => {
     e.preventDefault();
-    if (!message.trim() || !activeRoom || !userId) return;
     const body = message.trim();
+    if (!body || !activeRoom || !userId) return;
+    const clientId = crypto.randomUUID();
+    const pending = {
+      id:clientId, client_id:clientId, room_id:activeRoom.id,
+      sender_id:userId, name:displayName || "You", avatar, text:body,
+      client_created_at:new Date().toISOString(), time:new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),
+      status:"sending"
+    };
+    pendingMessagesRef.current = [...pendingMessagesRef.current,pending];
+    setActiveRoom(current => current?.id === pending.room_id ? {...current,messages:[...(current.messages||[]),pending]} : current);
     setMessage("");
-    const { data, error } = await supabase.from("messages").insert({room_id:activeRoom.id,sender_id:userId,body}).select("id").single();
-    chatStatusChannelRef.current?.send({ type: "broadcast", event: "typing", payload: { userId, typing: false } });
-    if (error) { setMessage(body); notify(error.message || "Message failed to send."); }
-    else if (data?.id) setMessageStatuses(current => ({ ...current, [data.id]: "sent" }));
+    shouldStickToBottomRef.current = true;
+    requestAnimationFrame(() => { scrollChatToBottom("smooth"); messageInputRef.current?.focus({preventScroll:true}); });
+    chatStatusChannelRef.current?.send({ type:"broadcast",event:"typing",payload:{userId,typing:false} });
+    void persistChatMessage(pending);
+  };
+
+  const retryChatMessage = (clientId) => {
+    const pending = pendingMessagesRef.current.find(item=>item.client_id===clientId);
+    if (!pending) return;
+    pendingMessagesRef.current = pendingMessagesRef.current.map(item=>item.client_id===clientId?{...item,status:"sending",error:undefined}:item);
+    setActiveRoom(current=>current?.id===pending.room_id?{...current,messages:current.messages.map(item=>item.client_id===clientId?{...item,status:"sending",error:undefined}:item)}:current);
+    void persistChatMessage({...pending,status:"sending"});
   };
 
   const removeParticipant = async (participant) => {
@@ -669,7 +725,7 @@ export default function App() {
       />}
       <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
         <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className={youtubeQuotaResetAt ? "youtube-search-status youtube-quota-notice" : "youtube-search-status"}>{youtubeSearchError}{youtubeQuotaResetAt > Date.now() && <small>Search resumes: {new Date(youtubeQuotaResetAt).toLocaleString()}</small>}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
-        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages" ref={messagesRef}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p>{m.sender_id===userId && <small className="message-receipt">{messageStatuses[m.id]==="seen" ? "Seen ✓✓" : messageStatuses[m.id]==="delivered" ? "Delivered ✓✓" : messageStatuses[m.id]==="sent" ? "Sent ✓" : ""}</small>}</div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>handleChatTyping(e.target.value)} placeholder="Message..." aria-label="Message"/><button type="submit" disabled={!message.trim()} aria-label="Send message"><Send size={18}/></button></form></div>}
+        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages" ref={messagesRef} onScroll={handleChatScroll}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p>{m.sender_id===userId && <small className="message-receipt">{m.status==="sending"?"Sending…":m.status==="failed"?<><span>Not sent · </span><button type="button" className="message-retry" onClick={()=>retryChatMessage(m.client_id)}>Retry</button></>:messageStatuses[m.id]==="seen" ? "Seen ✓✓" : messageStatuses[m.id]==="delivered" ? "Delivered ✓✓" : "Sent ✓"}</small>}</div></div>)}</div>{showNewMessages && <button type="button" className="new-messages-pill" onClick={()=>scrollChatToBottom("smooth")}>↓ New messages</button>}<form className="chat-compose" onSubmit={sendMessage}><input ref={messageInputRef} value={message} onChange={e=>handleChatTyping(e.target.value)} placeholder="Message..." aria-label="Message" enterKeyHint="send"/><button type="submit" disabled={!message.trim()} aria-label="Send message" onMouseDown={e=>e.preventDefault()}><Send size={18}/></button></form></div>}
         
         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
       </div>
