@@ -862,3 +862,60 @@ button:focus-visible, input:focus-visible {
     max-height: 20dvh;
   }
 }
+
+
+/* Chat UX polish: smoother composer, message entrance and scroll affordance */
+.chat-panel-full .message-row {
+  animation: chat-message-polish .24s cubic-bezier(.2,.8,.2,1) both;
+  will-change: transform, opacity;
+}
+.chat-panel-full .chat-compose {
+  transition: padding-bottom .22s ease, background-color .22s ease;
+}
+.chat-panel-full .chat-compose:focus-within {
+  background: #14111a;
+}
+.chat-panel-full .chat-compose input {
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+.chat-panel-full .chat-compose button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.new-messages-pill {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  border: 1px solid rgba(214,160,255,.3);
+  border-radius: 999px;
+  padding: 9px 15px;
+  background: rgba(43,30,55,.96);
+  color: #f4e5ff;
+  box-shadow: 0 6px 22px rgba(0,0,0,.28);
+  font-size: 11px;
+  font-weight: 700;
+  animation: chat-pill-in .2s ease-out both;
+}
+.message-retry {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #ffd1a8;
+  text-decoration: underline;
+  font: inherit;
+  font-weight: 700;
+}
+@keyframes chat-message-polish {
+  from { opacity: 0; transform: translate3d(0, 9px, 0) scale(.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes chat-pill-in {
+  from { opacity: 0; transform: translate(-50%, 7px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-panel-full .message-row,
+  .new-messages-pill { animation: none; }
+}
