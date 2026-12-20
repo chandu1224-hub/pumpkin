@@ -34,7 +34,7 @@ function loadYouTubeApi() {
   return youtubeApiLoader;
 }
 
-function SharedYouTubePlayer({ videoId, room, isHost, onSync }) {
+function SharedYouTubePlayer({ videoId, room, isHost, onSync, onEnded }) {
   const mountRef = useRef(null);
   const playerRef = useRef(null);
   const latestRoomRef = useRef(room);
@@ -56,6 +56,7 @@ function SharedYouTubePlayer({ videoId, room, isHost, onSync }) {
             if (currentRoom.music_is_playing) player.playVideo();
           },
           onStateChange: (event) => {
+            if (event.data === YT.PlayerState.ENDED) onEnded?.();
             if ([YT.PlayerState.PLAYING, YT.PlayerState.PAUSED, YT.PlayerState.ENDED].includes(event.data)) {
               onSync({ music_video_id: videoId, music_is_playing: event.data === YT.PlayerState.PLAYING, music_position_seconds: Number(player.getCurrentTime?.() || 0) });
             }
@@ -145,6 +146,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [youtubeInput, setYoutubeInput] = useState("");
   const [youtubeResults, setYoutubeResults] = useState([]);
+  const [roomQueue, setRoomQueue] = useState([]);
+  const [dedications, setDedications] = useState([]);
+  const [dedicationSong, setDedicationSong] = useState(null);
+  const [dedicationRecipient, setDedicationRecipient] = useState("room");
+  const [dedicationMessage, setDedicationMessage] = useState("");
+  const [dedicationBusy, setDedicationBusy] = useState(false);
+  const autoAdvanceRef = useRef(false);
   const [youtubeSearching, setYoutubeSearching] = useState(false);
   const [youtubeSearchError, setYoutubeSearchError] = useState("");
   const [youtubeQuotaResetAt, setYoutubeQuotaResetAt] = useState(() => {
@@ -340,7 +348,7 @@ export default function App() {
 
   const loadRoom = async (id) => {
     const [r, p, m] = await Promise.all([
-      supabase.from("rooms").select("id,code,name,created_by,music_video_id,music_is_playing,music_position_seconds").eq("id", id).single(),
+      supabase.from("rooms").select("id,code,name,created_by,music_video_id,music_is_playing,music_position_seconds,music_title,music_artist,music_started_at,music_track_token").eq("id", id).single(),
       supabase.from("room_participants").select("id,user_id,display_name,avatar,role,joined_at").eq("room_id", id).order("joined_at"),
       supabase.from("messages").select("id,sender_id,body,created_at").eq("room_id", id).order("created_at").limit(100)
     ]);
@@ -554,10 +562,11 @@ export default function App() {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [youtubeInput, activeRoom?.id]);
 
-  const chooseYoutubeVideo = async (videoId) => {
+  const chooseYoutubeVideo = async (videoId, result = null) => {
     if (!activeRoom?.id) return;
     const { error } = await supabase.from("rooms").update({
-      music_video_id: videoId, music_is_playing: false, music_position_seconds: 0
+      music_video_id: videoId, music_is_playing: false, music_position_seconds: 0,
+      music_title: result?.title || null, music_artist: result?.channel || null, music_started_at: new Date().toISOString(), music_track_token: crypto.randomUUID()
     }).eq("id", activeRoom.id);
     if (error) return notify(error.message || "Could not share this song.");
     setYoutubeInput("");
@@ -570,6 +579,53 @@ export default function App() {
     const { error } = await supabase.from("rooms").update(patch).eq("id", activeRoom.id);
     if (error && !silent) notify(error.message || "Music sync failed.");
   }, [activeRoom?.id, notify]);
+
+  const addSongToQueue = async (song) => {
+    if (!activeRoom?.id || !userId) return;
+    const {data,error}=await supabase.from("pumpkin_room_music_queue").insert({room_id:activeRoom.id,added_by:userId,video_id:song.id,title:song.title,artist:song.channel || "",channel:song.channel || "",thumbnail:song.thumbnail || ""}).select("id,room_id,added_by,video_id,title,artist,channel,thumbnail,created_at").single();
+    if(error) return notify(error.message || "Could not add song to queue.");
+    setRoomQueue(current=>[...current,data].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)));
+    notify("Added to the room queue.");
+  };
+  const openDedication = (song) => { setDedicationSong(song); setDedicationRecipient("room"); setDedicationMessage(""); };
+  const sendDedication = async (event) => {
+    event.preventDefault();
+    if(!dedicationSong || !activeRoom?.id || !userId || dedicationBusy) return;
+    const recipientId=dedicationRecipient==="room"?null:dedicationRecipient;
+    setDedicationBusy(true);
+    const {data,error}=await supabase.from("pumpkin_dedications").insert({room_id:activeRoom.id,sender_id:userId,recipient_id:recipientId,song_video_id:dedicationSong.id,song_title:dedicationSong.title,song_artist:dedicationSong.channel||"",song_channel:dedicationSong.channel||"",song_thumbnail:dedicationSong.thumbnail||"",message:dedicationMessage.trim()}).select("id,room_id,sender_id,recipient_id,song_video_id,song_title,song_artist,song_channel,song_thumbnail,message,created_at").single();
+    setDedicationBusy(false);
+    if(error) return notify(error.message || "Could not send dedication.");
+    setDedications(current=>[data,...current]);setDedicationSong(null);setTab("chat");notify("Song dedication sent.");
+  };
+  const autoAdvanceMusic = async () => {
+    if(!isHost || !activeRoom?.id || autoAdvanceRef.current) return;
+    autoAdvanceRef.current=true;
+    try {
+      const {data:queued,error:queueError}=await supabase.from("pumpkin_room_music_queue").select("id,video_id,title,artist,channel,thumbnail").eq("room_id",activeRoom.id).order("created_at",{ascending:true}).limit(1);
+      if(queueError) throw queueError;
+      if(queued?.length){
+        const next=queued[0];
+        const {error:playError}=await supabase.from("rooms").update({music_video_id:next.video_id,music_title:next.title,music_artist:next.artist||next.channel,music_is_playing:true,music_position_seconds:0,music_started_at:new Date().toISOString(),music_track_token:crypto.randomUUID()}).eq("id",activeRoom.id).eq("music_video_id",activeRoom.music_video_id);
+        if(playError) throw playError;
+        await supabase.from("pumpkin_room_music_queue").delete().eq("id",next.id);setRoomQueue(current=>current.filter(item=>item.id!==next.id));return;
+      }
+      const seed=[activeRoom.music_artist,activeRoom.music_title].filter(Boolean).join(" ");if(!seed)return;
+      const apiBase=Capacitor.isNativePlatform()?"https://pumpkin-ruby.vercel.app":"";
+      const response=await fetch(apiBase+"/api/youtube-search?q="+encodeURIComponent(seed+" similar songs"),{cache:"no-store"});const data=await response.json();
+      const candidate=(data.items||[]).find(item=>item.id && item.id!==activeRoom.music_video_id);if(!candidate)return;
+      const {error}=await supabase.from("rooms").update({music_video_id:candidate.id,music_title:candidate.title,music_artist:candidate.channel||"",music_is_playing:true,music_position_seconds:0,music_started_at:new Date().toISOString(),music_track_token:crypto.randomUUID()}).eq("id",activeRoom.id).eq("music_video_id",activeRoom.music_video_id);
+      if(error)throw error;
+    }catch(error){notify(error.message||"Could not continue the room soundtrack.");}
+    finally{window.setTimeout(()=>{autoAdvanceRef.current=false;},1800);}
+  };
+  useEffect(()=>{
+    if(!activeRoom?.id||!userId){setRoomQueue([]);setDedications([]);return;}
+    let alive=true;
+    const loadExtras=async()=>{const [q,d]=await Promise.all([supabase.from("pumpkin_room_music_queue").select("id,room_id,added_by,video_id,title,artist,channel,thumbnail,created_at").eq("room_id",activeRoom.id).order("created_at"),supabase.from("pumpkin_dedications").select("id,room_id,sender_id,recipient_id,song_video_id,song_title,song_artist,song_channel,song_thumbnail,message,created_at").eq("room_id",activeRoom.id).order("created_at",{ascending:false}).limit(50)]);if(alive){if(!q.error)setRoomQueue(q.data||[]);if(!d.error)setDedications(d.data||[]);}};
+    void loadExtras();const channel=supabase.channel("pumpkin-room-extras:"+activeRoom.id).on("postgres_changes",{event:"*",schema:"public",table:"pumpkin_room_music_queue",filter:"room_id=eq."+activeRoom.id},()=>void loadExtras()).on("postgres_changes",{event:"INSERT",schema:"public",table:"pumpkin_dedications",filter:"room_id=eq."+activeRoom.id},()=>void loadExtras()).subscribe();
+    return()=>{alive=false;supabase.removeChannel(channel);};
+  },[activeRoom?.id,userId]);
 
   const clearYoutubeVideo = async () => {
     if (!activeRoom?.id) return;
@@ -812,7 +868,7 @@ export default function App() {
         onKicked={() => { setActiveRoom(null); setScreen("home"); history.replaceState({}, "", location.pathname); notify("The host removed you from this room."); }}
       />}
       <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
-        <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className={youtubeQuotaResetAt ? "youtube-search-status youtube-quota-notice" : "youtube-search-status"}>{youtubeSearchError}{youtubeQuotaResetAt > Date.now() && <small>Search resumes: {new Date(youtubeQuotaResetAt).toLocaleString()}</small>}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
+        <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className={youtubeQuotaResetAt ? "youtube-search-status youtube-quota-notice" : "youtube-search-status"}>{youtubeSearchError}{youtubeQuotaResetAt > Date.now() && <small>Search resumes: {new Date(youtubeQuotaResetAt).toLocaleString()}</small>}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><div className="youtube-result-wrap" key={result.id}><button type="button" className="youtube-result" onClick={()=>chooseYoutubeVideo(result.id,result)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button><button type="button" className="song-extra-action" onClick={()=>addSongToQueue(result)}>Queue</button><button type="button" className="song-extra-action" onClick={()=>openDedication(result)}>Dedicate</button></div>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic} onEnded={autoAdvanceMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{roomQueue.length>0 && <div className="room-music-queue"><b>Up next · {roomQueue.length}</b>{roomQueue.slice(0,5).map(item=><div key={item.id}><span>{item.title}</span>{item.added_by===userId && <button type="button" onClick={async()=>{const {error}=await supabase.from("pumpkin_room_music_queue").delete().eq("id",item.id);if(!error)setRoomQueue(current=>current.filter(x=>x.id!==item.id));}}>Remove</button>}</div>)}</div>}{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
         {tab==="chat" && <div className="chat-panel chat-panel-full" style={chatWallpaperUrl ? {backgroundImage:`linear-gradient(rgba(15,12,18,.55),rgba(15,12,18,.72)),url("${chatWallpaperUrl}")`,backgroundSize:"cover",backgroundPosition:"center"} : undefined}><div className="messages" ref={messagesRef} onScroll={handleChatScroll}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map((m,index)=>{
           const previous=activeRoom.messages[index-1];
           const stamp=new Date(m.created_at||m.client_created_at||Date.now());
@@ -833,7 +889,7 @@ export default function App() {
           </React.Fragment>;
         })}</div>{showNewMessages && <button type="button" className="new-messages-pill" onClick={()=>scrollChatToBottom("smooth")}>↓ New messages</button>}<form className="chat-compose" onSubmit={sendMessage}><input ref={messageInputRef} value={message} onChange={e=>handleChatTyping(e.target.value)} placeholder="Message..." aria-label="Message" enterKeyHint="send"/><button type="submit" disabled={!message.trim()} aria-label="Send message" onMouseDown={e=>e.preventDefault()} onPointerDown={e=>e.preventDefault()} tabIndex={-1}><Send size={18}/></button></form></div>}
         
-        {tab==="chat" && chatSettingsOpen && <div className="chat-settings-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setChatSettingsOpen(false);}}><div className="chat-settings-sheet" role="dialog" aria-label="Chat settings"><div className="chat-settings-handle"/><div className="chat-settings-title">Chat settings</div><button type="button" className="chat-settings-option" disabled={chatMediaBusy} onClick={()=>{setChatSettingsOpen(false);profileImageInputRef.current?.click();}}><span className="chat-settings-option-icon">👤</span><span><b>Change profile picture</b><small>Choose a photo from your gallery</small></span></button><button type="button" className="chat-settings-option" disabled={chatMediaBusy} onClick={()=>{setChatSettingsOpen(false);wallpaperInputRef.current?.click();}}><span className="chat-settings-option-icon">🖼️</span><span><b>Change chat wallpaper</b><small>Personal wallpaper for this room</small></span></button>{chatMediaBusy && <div className="chat-settings-uploading">Uploading image…</div>}<button type="button" className="chat-settings-cancel" onClick={()=>setChatSettingsOpen(false)}>Cancel</button></div></div>}
+        {dedicationSong && <div className="dedication-backdrop"><form className="dedication-sheet" onSubmit={sendDedication}><div className="dedication-heading"><div><small>SHARE A SONG MOMENT</small><h3>Dedicate this song</h3></div><button type="button" onClick={()=>setDedicationSong(null)} aria-label="Close dedication"><X size={19}/></button></div><div className="dedication-track"><img src={dedicationSong.thumbnail} alt=""/><span><b>{dedicationSong.title}</b><small>{dedicationSong.channel}</small></span></div><label>Send to<select value={dedicationRecipient} onChange={event=>setDedicationRecipient(event.target.value)}><option value="room">Everyone in this room</option>{(activeRoom?.participants||[]).filter(person=>person.user_id!==userId).map(person=><option key={person.user_id} value={person.user_id}>{person.name}</option>)}</select></label><label>Your message<textarea maxLength={280} value={dedicationMessage} onChange={event=>setDedicationMessage(event.target.value)} placeholder="A little note to go with this song…" rows={3}/></label><div className="dedication-footer"><small>{dedicationMessage.length}/280</small><button type="submit" disabled={dedicationBusy}>{dedicationBusy?"Sending…":"Send dedication"}</button></div></form></div>}{tab==="chat" && chatSettingsOpen && <div className="chat-settings-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setChatSettingsOpen(false);}}><div className="chat-settings-sheet" role="dialog" aria-label="Chat settings"><div className="chat-settings-handle"/><div className="chat-settings-title">Chat settings</div><button type="button" className="chat-settings-option" disabled={chatMediaBusy} onClick={()=>{setChatSettingsOpen(false);profileImageInputRef.current?.click();}}><span className="chat-settings-option-icon">👤</span><span><b>Change profile picture</b><small>Choose a photo from your gallery</small></span></button><button type="button" className="chat-settings-option" disabled={chatMediaBusy} onClick={()=>{setChatSettingsOpen(false);wallpaperInputRef.current?.click();}}><span className="chat-settings-option-icon">🖼️</span><span><b>Change chat wallpaper</b><small>Personal wallpaper for this room</small></span></button>{chatMediaBusy && <div className="chat-settings-uploading">Uploading image…</div>}<button type="button" className="chat-settings-cancel" onClick={()=>setChatSettingsOpen(false)}>Cancel</button></div></div>}
          <input ref={profileImageInputRef} className="chat-media-file-input" type="file" accept="image/*" onChange={handleChatProfileImageChange}/><input ref={wallpaperInputRef} className="chat-media-file-input" type="file" accept="image/*" onChange={handleChatWallpaperChange}/>
          {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
       </div>
