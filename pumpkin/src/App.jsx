@@ -106,6 +106,12 @@ export default function App() {
   const [joinCode, setJoinCode] = useState("");
   const [displayName, setDisplayName] = useState(localStorage.getItem("pumpkin_name") || "");
   const [avatar, setAvatar] = useState(localStorage.getItem("pumpkin_avatar") || "🎃");
+  const [profileImageUrl, setProfileImageUrl] = useState("");
+  const [chatWallpaperUrl, setChatWallpaperUrl] = useState("");
+  const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
+  const [chatMediaBusy, setChatMediaBusy] = useState(false);
+  const profileImageInputRef = useRef(null);
+  const wallpaperInputRef = useRef(null);
   const [userId, setUserId] = useState(null);
   const [authUser, setAuthUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -227,6 +233,20 @@ export default function App() {
   }, [userId]);
 
   useEffect(() => {
+    if (!userId) { setProfileImageUrl(""); return; }
+    let alive = true;
+    supabase.from("pumpkin_user_profiles").select("avatar_url").eq("user_id", userId).maybeSingle().then(({data,error}) => { if (alive && !error) setProfileImageUrl(data?.avatar_url || ""); });
+    return () => { alive = false; };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || !activeRoom?.id) { setChatWallpaperUrl(""); return; }
+    let alive = true;
+    supabase.from("pumpkin_room_preferences").select("wallpaper_url").eq("user_id", userId).eq("room_id", activeRoom.id).maybeSingle().then(({data,error}) => { if (alive && !error) setChatWallpaperUrl(data?.wallpaper_url || ""); });
+    return () => { alive = false; };
+  }, [userId, activeRoom?.id]);
+
+  useEffect(() => {
     if (!userId) { setIsAdmin(false); setAdminStats(null); return; }
     let alive = true;
     supabase.rpc("is_pumpkin_admin").then(({ data, error }) => {
@@ -313,16 +333,20 @@ export default function App() {
     if (p.error) throw p.error;
     if (m.error) throw m.error;
     const people = p.data || [];
-    const peopleMap = Object.fromEntries(people.map(x => [x.user_id, x]));
+    const profileResult = people.length ? await supabase.from("pumpkin_user_profiles").select("user_id,avatar_url").in("user_id", people.map(person => person.user_id)) : {data:[],error:null};
+    const profileMap = Object.fromEntries((profileResult.data || []).map(profile => [profile.user_id, profile.avatar_url]));
+    const peopleMap = Object.fromEntries(people.map(x => [x.user_id, {...x, avatar_image_url:profileMap[x.user_id] || ""}]));
+    if (profileMap[userId]) setProfileImageUrl(profileMap[userId]);
     const room = {
       ...r.data,
       host: people.find(x => x.role === "host")?.display_name || "Host",
-      participants: people.map(x => ({ id:x.id, user_id:x.user_id, name:x.display_name, avatar:x.avatar, role:x.role })),
+      participants: people.map(x => ({ id:x.id, user_id:x.user_id, name:x.display_name, avatar:x.avatar, avatar_image_url:profileMap[x.user_id] || "", role:x.role })),
       messages: [
         ...(m.data || []).map(x => ({
           id:x.id, sender_id:x.sender_id,
           name:peopleMap[x.sender_id]?.display_name || "Guest",
           avatar:peopleMap[x.sender_id]?.avatar || "🎃",
+          avatar_image_url:peopleMap[x.sender_id]?.avatar_image_url || "",
           text:x.body, created_at:x.created_at,
           time:new Date(x.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),
           status:"sent"
@@ -626,6 +650,37 @@ export default function App() {
     setMessageStatuses(current => ({...current,[data.id]:"sent"}));
   };
 
+  const uploadChatImage = async (file, kind) => {
+    if (!file || !userId || !activeRoom?.id) return;
+    if (!file.type?.startsWith("image/")) return notify("Please choose an image file.");
+    if (file.size > 12 * 1024 * 1024) return notify("Choose an image smaller than 12 MB.");
+    setChatMediaBusy(true);
+    try {
+      const extension = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const path = kind === "avatar" ? `${userId}/avatar-${crypto.randomUUID()}.${extension}` : `${userId}/rooms/${activeRoom.id}/wallpaper-${crypto.randomUUID()}.${extension}`;
+      const { error: uploadError } = await supabase.storage.from("pumpkin-chat-media").upload(path, file, {contentType:file.type,cacheControl:"3600",upsert:false});
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from("pumpkin-chat-media").getPublicUrl(path);
+      const imageUrl = data.publicUrl;
+      if (kind === "avatar") {
+        const { error } = await supabase.from("pumpkin_user_profiles").upsert({user_id:userId,avatar_url:imageUrl,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+        if (error) throw error;
+        setProfileImageUrl(imageUrl);
+        setActiveRoom(current => current ? {...current,participants:(current.participants||[]).map(person=>person.user_id===userId?{...person,avatar_image_url:imageUrl}:person),messages:(current.messages||[]).map(item=>item.sender_id===userId?{...item,avatar_image_url:imageUrl}:item)} : current);
+        notify("Profile picture updated.");
+      } else {
+        const { error } = await supabase.from("pumpkin_room_preferences").upsert({user_id:userId,room_id:activeRoom.id,wallpaper_url:imageUrl,updated_at:new Date().toISOString()},{onConflict:"user_id,room_id"});
+        if (error) throw error;
+        setChatWallpaperUrl(imageUrl);
+        notify("Chat wallpaper updated.");
+      }
+    } catch (error) { notify(error.message || "Could not upload the image."); }
+    finally { setChatMediaBusy(false); }
+  };
+
+  const handleChatProfileImageChange = (event) => { const file=event.target.files?.[0]; event.target.value=""; if(file) void uploadChatImage(file,"avatar"); };
+  const handleChatWallpaperChange = (event) => { const file=event.target.files?.[0]; event.target.value=""; if(file) void uploadChatImage(file,"wallpaper"); };
+
   const sendMessage = (e) => {
     e.preventDefault();
     const body = message.trim();
@@ -724,9 +779,9 @@ export default function App() {
     </section> : <section className={tab === "chat" ? "room-screen chat-mode" : "room-screen"}>
       {tab === "chat" ? <div className="chat-topbar">
         <button className="chat-back-button" onClick={()=>navigateTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
-        <div className="chat-room-avatar">🎃</div>
+        <div className="chat-room-avatar">{profileImageUrl ? <img src={profileImageUrl} alt="Your profile"/> : "🎃"}</div>
         <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{remoteTyping ? "✍️ typing…" : `${activeRoom?.participants?.length || 0} participants`}</span></div>
-        <button className="chat-room-action" onClick={()=>navigateTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>navigateTab("people")} aria-label="View participants"><Users size={20}/></button>
+        <button className="chat-room-action" onClick={()=>navigateTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>navigateTab("people")} aria-label="View participants"><Users size={20}/></button><button className="chat-room-action" onClick={()=>setChatSettingsOpen(value=>!value)} aria-label="Chat settings" aria-expanded={chatSettingsOpen}><Settings size={19}/></button>
       </div> : <div className="room-heading">
         <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
         <div className="room-title"><div className="eyebrow"><span className="live-dot"/> YOUR ROOM</div><h1>{activeRoom?.name}</h1><p>Make yourself at home.</p></div>
@@ -743,7 +798,7 @@ export default function App() {
       />}
       <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
         <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className={youtubeQuotaResetAt ? "youtube-search-status youtube-quota-notice" : "youtube-search-status"}>{youtubeSearchError}{youtubeQuotaResetAt > Date.now() && <small>Search resumes: {new Date(youtubeQuotaResetAt).toLocaleString()}</small>}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
-        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages" ref={messagesRef} onScroll={handleChatScroll}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map((m,index)=>{
+        {tab==="chat" && <div className="chat-panel chat-panel-full" style={chatWallpaperUrl ? {backgroundImage:`linear-gradient(rgba(15,12,18,.55),rgba(15,12,18,.72)),url("${chatWallpaperUrl}")`,backgroundSize:"cover",backgroundPosition:"center"} : undefined}><div className="messages" ref={messagesRef} onScroll={handleChatScroll}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map((m,index)=>{
           const previous=activeRoom.messages[index-1];
           const stamp=new Date(m.created_at||m.client_created_at||Date.now());
           const previousStamp=previous?new Date(previous.created_at||previous.client_created_at||Date.now()):null;
@@ -752,7 +807,7 @@ export default function App() {
           return <React.Fragment key={m.id}>
             {showDate && <div className="chat-date-separator"><span>{stamp.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"})}</span></div>}
             <div className={`message-row ${m.sender_id===userId?"mine":""} ${grouped?"grouped":""}`}>
-              {grouped?<span className="message-avatar avatar-spacer"/>:<span className="message-avatar">{m.avatar}</span>}
+              {grouped?<span className="message-avatar avatar-spacer"/>:<span className="message-avatar">{m.avatar_image_url ? <img src={m.avatar_image_url} alt=""/> : m.avatar}</span>}
               <div className="message-body">
                 {!grouped && <div><b>{m.name}</b><time>{m.time}</time></div>}
                 {grouped && <time className="grouped-time">{m.time}</time>}
@@ -763,7 +818,9 @@ export default function App() {
           </React.Fragment>;
         })}</div>{showNewMessages && <button type="button" className="new-messages-pill" onClick={()=>scrollChatToBottom("smooth")}>↓ New messages</button>}<form className="chat-compose" onSubmit={sendMessage}><input ref={messageInputRef} value={message} onChange={e=>handleChatTyping(e.target.value)} placeholder="Message..." aria-label="Message" enterKeyHint="send"/><button type="submit" disabled={!message.trim()} aria-label="Send message" onMouseDown={e=>e.preventDefault()} onPointerDown={e=>e.preventDefault()} tabIndex={-1}><Send size={18}/></button></form></div>}
         
-        {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
+        {tab==="chat" && chatSettingsOpen && <div className="chat-settings-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setChatSettingsOpen(false);}}><div className="chat-settings-sheet" role="dialog" aria-label="Chat settings"><div className="chat-settings-handle"/><div className="chat-settings-title">Chat settings</div><button type="button" className="chat-settings-option" disabled={chatMediaBusy} onClick={()=>{setChatSettingsOpen(false);profileImageInputRef.current?.click();}}><span className="chat-settings-option-icon">👤</span><span><b>Change profile picture</b><small>Choose a photo from your gallery</small></span></button><button type="button" className="chat-settings-option" disabled={chatMediaBusy} onClick={()=>{setChatSettingsOpen(false);wallpaperInputRef.current?.click();}}><span className="chat-settings-option-icon">🖼️</span><span><b>Change chat wallpaper</b><small>Personal wallpaper for this room</small></span></button>{chatMediaBusy && <div className="chat-settings-uploading">Uploading image…</div>}<button type="button" className="chat-settings-cancel" onClick={()=>setChatSettingsOpen(false)}>Cancel</button></div></div>}
+         <input ref={profileImageInputRef} className="chat-media-file-input" type="file" accept="image/*" onChange={handleChatProfileImageChange}/><input ref={wallpaperInputRef} className="chat-media-file-input" type="file" accept="image/*" onChange={handleChatWallpaperChange}/>
+         {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
       </div>
       {tab !== "chat" && <div className="room-footnote"><span className="live-dot"/> Room is open <span>·</span> Invite friends to join the fun</div>}
     </section>}
