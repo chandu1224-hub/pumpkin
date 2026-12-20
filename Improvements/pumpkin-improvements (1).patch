@@ -1,0 +1,489 @@
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/README.md pumpkin/pumpkin/README.md
+--- pumpkin_original/pumpkin/README.md	2026-11-01 15:57:13.000000000 +0000
++++ pumpkin/pumpkin/README.md	2026-12-19 02:47:28.083541558 +0000
+@@ -1,21 +1,25 @@
+ # Pumpkin 🎃
+ 
+-A mobile-first social hangout PWA prototype.
++A mobile-first social hangout PWA: create or join a room, chat in real time, listen to the same song together, and start a 1:1 video call — installable on phones and desktops alike.
+ 
+ ## Current features
+ 
+-- Supabase-backed guest sessions (no email/password form)
+-- Shared room creation and joining by invite code/link
+-- Persistent room participants and chat messages
+-- Realtime room, participant, and message refresh
+-- Mobile-first Pumpkin interface
+-
+-Shared YouTube playback is implemented. Hosts can search YouTube videos directly inside Pumpkin, select a result, and synchronise playback with room members. Search runs through a lightweight server endpoint and does not require a Google API key. WebRTC video remains a planned milestone.
++- Email/password **and** Google sign-in via Supabase Auth (no guest/anonymous accounts — the app signs real users out of any leftover anonymous session from older builds)
++- Shared room creation and joining by invite code/link, with public and private rooms
++- Persistent room participants, host controls (remove a participant), and chat with typing indicators and delivery/seen receipts
++- Realtime room, participant, and message sync over Supabase Realtime
++- Shared YouTube playback: hosts search for a song, pick a result, and the player's play/pause state and position sync to everyone in the room via the official YouTube IFrame Player
++- 1:1 WebRTC video calls between room members, signaled over a Supabase Realtime broadcast channel, with a picture-in-picture view while chatting
++- Installable as a Progressive Web App: a web app manifest, generated icons, and a service worker that caches the app shell for offline access and background asset updates (see **Progressive Web App** below)
++- A private admin dashboard (`is_pumpkin_admin` RPC-gated) with account and usage analytics
++- A Capacitor-based Android build (see `.github/workflows/android-apk.yml`)
+ 
+ ## Supabase setup
+ 
+-1. In Supabase, open **Authentication → Sign In / Providers**.
+-2. Enable **Anonymous Sign-Ins**. See [Supabase anonymous sign-ins](https://supabase.com/docs/guides/auth/auth-anonymous).
++1. In Supabase, open **Authentication → Sign In / Providers** and enable:
++   - **Email** (decide whether to require email confirmation)
++   - **Google** — add your OAuth client credentials and set the redirect URL to your deployed origin, plus `com.pumpkin.social://login-callback` for the Android app (see `capacitor.config.ts`)
++2. Create the database schema this app expects (tables for `rooms`, `room_participants`, and `messages`; RPC functions including `create_room`, `join_room`, `remove_room_participant`, `is_pumpkin_admin`, `get_pumpkin_admin_stats`, `get_pumpkin_admin_accounts`, `start_app_session`, `heartbeat_app_session`, and `end_app_session`; and Row Level Security policies restricting reads/writes to room members). This schema isn't checked into the repo — recreate it from your own Supabase project, or add SQL migrations if you're starting fresh.
+ 3. Create a local `.env` file from `.env.example`:
+ 
+ ```env
+@@ -23,8 +27,8 @@
+ VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+ ```
+ 
+-5. Use the project's **publishable** key. Never put a `service_role` or secret key in frontend environment variables or GitHub.
+-6. Install dependencies and run:
++4. Use the project's **publishable** key. Never put a `service_role` or secret key in frontend environment variables or GitHub.
++5. Install dependencies and run:
+ 
+ ```bash
+ npm install
+@@ -33,6 +37,16 @@
+ 
+ For production hosting, set the same two environment variables in the hosting provider. The app lives in the `pumpkin/` subdirectory, so configure that as the project root directory when the provider asks for it.
+ 
++### Song search (YouTube Data API)
++
++`api/youtube-search.js` is a serverless function (deployed on Vercel in this project) that proxies song search through the official **YouTube Data API v3**. It requires a server-side environment variable:
++
++```env
++YOUTUBE_API_KEY=YOUR_YOUTUBE_DATA_API_KEY
++```
++
++Set this in your hosting provider's environment variables (never in `.env`/`VITE_*`, since it must stay server-side). Without it, search returns a friendly "not configured yet" message and pasting a YouTube link/ID still works as a fallback. The endpoint also detects YouTube's daily quota being exhausted and tells the client when search will resume.
++
+ ## Build
+ 
+ ```bash
+@@ -40,17 +54,24 @@
+ npm run preview
+ ```
+ 
++## Progressive Web App
++
++- `public/manifest.webmanifest` and `public/icons/*` make Pumpkin installable with a proper name, theme color, and home-screen icon (including a maskable variant).
++- `public/sw.js` is a conservative service worker: it caches the app shell for offline loading and does stale-while-revalidate on static assets, but it never touches Supabase, the YouTube IFrame API, or `/api/*` calls, so realtime data and search stay live. It's registered from `src/main.jsx` on web only — Capacitor's native shells skip it.
++- A "Install Pumpkin" button appears on the home screen automatically once the browser fires `beforeinstallprompt` (Chromium-based browsers); Safari/iOS users can still use "Add to Home Screen" from the share sheet.
++
+ ## Security and limitations
+ 
+ - Room data is protected by Row Level Security. Only room members can read the room, participants, and chat.
+-- Room creation/joining use database functions that validate the authenticated guest and display-name inputs.
+-- Anonymous users are stored in Supabase Auth. Enable CAPTCHA/Turnstile and review Auth rate limits before opening the app publicly; Supabase recommends abuse protection for anonymous sign-ins.
+-- Anonymous sessions are tied to the browser. Clearing browser storage or changing devices loses that guest identity; this MVP does not yet provide account recovery.
++- Room creation/joining use database functions that validate the authenticated user and display-name inputs.
+ - Invite codes are shareable room identifiers, not a substitute for stronger moderation or abuse controls.
+-- YouTube playback uses the official IFrame Player. Song search is handled server-side without a Google API key; because it relies on YouTube search-page data rather than a supported public search API, YouTube may change or rate-limit it. Pasting a YouTube link remains available as a fallback. Browser autoplay policies may require a participant to tap Play. No participant capacity is promised.
++- YouTube playback uses the official IFrame Player and the official Data API for search (see above); search is rate-limited by YouTube's daily quota, and the UI surfaces a clear message with a reset time when that quota is hit. Browser autoplay policies may require a participant to tap Play.
++- Video calls are direct peer-to-peer (STUN only, no TURN server configured), so calls between participants on restrictive NATs/firewalls may fail to connect. No participant capacity is promised, and calls are 1:1 only — there's no group call yet.
++- A React error boundary (`src/components/ErrorBoundary.jsx`) catches unexpected render-time crashes and offers a reload instead of leaving the user on a blank screen, but it can't recover from errors outside React's render cycle.
+ 
+ ## Next milestones
+ 
+-1. Add shared YouTube IFrame playback controls and host permissions.
+-2. Add WebRTC signaling, camera/microphone controls, and a documented peer-count limit.
+-3. Add moderation, room lifecycle cleanup, and abuse prevention before public launch.
++1. Add a TURN server fallback for WebRTC so calls still connect across strict NATs/firewalls.
++2. Extend video calls from 1:1 to small group calls.
++3. Add moderation, room lifecycle cleanup (auto-archiving stale rooms), and abuse prevention (e.g. CAPTCHA/Turnstile on auth, rate limits) before a public launch.
++4. Check in the Supabase schema (tables, RPC functions, RLS policies) as SQL migrations so the backend is reproducible from this repo alone.
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/index.html pumpkin/pumpkin/index.html
+--- pumpkin_original/pumpkin/index.html	2026-11-01 15:57:13.000000000 +0000
++++ pumpkin/pumpkin/index.html	2026-12-19 02:41:37.574602322 +0000
+@@ -7,6 +7,24 @@
+     <meta name="color-scheme" content="dark" />
+     <meta name="description" content="Pumpkin — Your friends. Your music. Your space." />
+     <title>Pumpkin — Your space, together</title>
++
++    <link rel="manifest" href="/manifest.webmanifest" />
++    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
++    <link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png" />
++    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
++    <meta name="apple-mobile-web-app-capable" content="yes" />
++    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
++    <meta name="apple-mobile-web-app-title" content="Pumpkin" />
++    <meta name="mobile-web-app-capable" content="yes" />
++
++    <meta property="og:type" content="website" />
++    <meta property="og:title" content="Pumpkin — Your space, together" />
++    <meta property="og:description" content="Your friends. Your music. Your space. A mobile-first social hangout." />
++    <meta property="og:image" content="/icons/icon-512.png" />
++    <meta name="twitter:card" content="summary" />
++    <meta name="twitter:title" content="Pumpkin — Your space, together" />
++    <meta name="twitter:description" content="Your friends. Your music. Your space. A mobile-first social hangout." />
++    <meta name="twitter:image" content="/icons/icon-512.png" />
+   </head>
+   <body>
+     <div id="root"></div>
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/package.json pumpkin/pumpkin/package.json
+--- pumpkin_original/pumpkin/package.json	2026-11-01 15:57:13.000000000 +0000
++++ pumpkin/pumpkin/package.json	2026-12-19 02:45:42.391517100 +0000
+@@ -11,19 +11,22 @@
+     "android:open": "cap open android"
+   },
+   "dependencies": {
+-    "@capacitor/android": "7.4.3",
+-    "@capacitor/core": "7.4.3",
++    "@capacitor/android": "7.6.11",
++    "@capacitor/core": "7.6.11",
+     "@supabase/supabase-js": "2.118.0",
+     "lucide-react": "0.468.0",
+     "react": "18.3.1",
+     "react-dom": "18.3.1",
+-    "@capacitor/app": "7.0.1",
+-    "@capacitor/browser": "7.0.1"
++    "@capacitor/app": "7.1.2",
++    "@capacitor/browser": "7.0.5"
+   },
+   "devDependencies": {
+-    "@capacitor/cli": "7.4.3",
++    "@capacitor/cli": "7.6.11",
+     "@vitejs/plugin-react": "4.3.4",
+-    "vite": "6.0.5",
++    "vite": "6.4.6",
+     "typescript": "^5.7.2"
++  },
++  "overrides": {
++    "tar": "8.1.10"
+   }
+ }
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/public/favicon.svg pumpkin/pumpkin/public/favicon.svg
+--- pumpkin_original/pumpkin/public/favicon.svg	1970-01-01 00:00:00.000000000 +0000
++++ pumpkin/pumpkin/public/favicon.svg	2026-12-19 02:40:28.989282639 +0000
+@@ -0,0 +1,11 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
++  <rect width="64" height="64" rx="14" fill="#050505"/>
++  <circle cx="32" cy="34.2" r="24" fill="#fff"/>
++  <rect x="29" y="5" width="6" height="10" rx="2.5" fill="#fff"/>
++  <path d="M15 28 L23 28 L19 18 Z" fill="#050505"/>
++  <path d="M41 28 L49 28 L45 18 Z" fill="#050505"/>
++  <path d="M16 36 H48 V47 H16 Z" fill="#050505"/>
++  <path d="M16 47 L21.3 38 L26.7 47 Z" fill="#fff"/>
++  <path d="M26.7 47 L32 38 L37.3 47 Z" fill="#fff"/>
++  <path d="M37.3 47 L42.7 38 L48 47 Z" fill="#fff"/>
++</svg>
+Binary files pumpkin_original/pumpkin/public/icons/apple-touch-icon.png and pumpkin/pumpkin/public/icons/apple-touch-icon.png differ
+Binary files pumpkin_original/pumpkin/public/icons/icon-192.png and pumpkin/pumpkin/public/icons/icon-192.png differ
+Binary files pumpkin_original/pumpkin/public/icons/icon-512.png and pumpkin/pumpkin/public/icons/icon-512.png differ
+Binary files pumpkin_original/pumpkin/public/icons/icon-maskable-512.png and pumpkin/pumpkin/public/icons/icon-maskable-512.png differ
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/public/manifest.webmanifest pumpkin/pumpkin/public/manifest.webmanifest
+--- pumpkin_original/pumpkin/public/manifest.webmanifest	1970-01-01 00:00:00.000000000 +0000
++++ pumpkin/pumpkin/public/manifest.webmanifest	2026-12-19 02:40:48.565283339 +0000
+@@ -0,0 +1,19 @@
++{
++  "name": "Pumpkin",
++  "short_name": "Pumpkin",
++  "description": "Your friends. Your music. Your space. A mobile-first social hangout.",
++  "start_url": "/",
++  "id": "/",
++  "scope": "/",
++  "display": "standalone",
++  "orientation": "portrait-primary",
++  "background_color": "#050505",
++  "theme_color": "#050505",
++  "lang": "en",
++  "categories": ["social", "entertainment"],
++  "icons": [
++    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
++    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
++    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
++  ]
++}
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/public/sw.js pumpkin/pumpkin/public/sw.js
+--- pumpkin_original/pumpkin/public/sw.js	1970-01-01 00:00:00.000000000 +0000
++++ pumpkin/pumpkin/public/sw.js	2026-12-19 02:41:03.821283885 +0000
+@@ -0,0 +1,69 @@
++// Pumpkin service worker
++// Scope: make the app installable and keep the last-loaded shell available offline.
++// Deliberately conservative: it never touches cross-origin requests (Supabase REST/Realtime,
++// the YouTube IFrame API, the native app's remote API host) or /api/* calls, so live data,
++// realtime sockets, and song search are always fetched fresh from the network.
++
++const CACHE_NAME = "pumpkin-cache-v1";
++const APP_SHELL_URL = "/";
++
++self.addEventListener("install", (event) => {
++  event.waitUntil(
++    caches.open(CACHE_NAME).then((cache) => cache.add(APP_SHELL_URL)).catch(() => {})
++  );
++  self.skipWaiting();
++});
++
++self.addEventListener("activate", (event) => {
++  event.waitUntil(
++    caches.keys().then((keys) =>
++      Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
++    ).then(() => self.clients.claim())
++  );
++});
++
++function isCacheableStatic(request) {
++  return ["script", "style", "image", "font"].includes(request.destination);
++}
++
++self.addEventListener("fetch", (event) => {
++  const { request } = event;
++  const url = new URL(request.url);
++
++  // Only handle same-origin GET requests; let everything else (Supabase, YouTube, /api/*,
++  // the native app's remote host, POST/PATCH calls) go straight to the network untouched.
++  if (request.method !== "GET" || url.origin !== self.location.origin) return;
++  if (url.pathname.startsWith("/api/")) return;
++
++  // Navigations: try the network first so people always see the latest build when online,
++  // and fall back to the cached shell so the app still opens while offline.
++  if (request.mode === "navigate") {
++    event.respondWith(
++      fetch(request)
++        .then((response) => {
++          const copy = response.clone();
++          caches.open(CACHE_NAME).then((cache) => cache.put(APP_SHELL_URL, copy)).catch(() => {});
++          return response;
++        })
++        .catch(() => caches.match(APP_SHELL_URL))
++    );
++    return;
++  }
++
++  // Static assets: stale-while-revalidate for speed, with a background refresh.
++  if (isCacheableStatic(request)) {
++    event.respondWith(
++      caches.open(CACHE_NAME).then((cache) =>
++        cache.match(request).then((cached) => {
++          const network = fetch(request)
++            .then((response) => {
++              if (response && response.ok) cache.put(request, response.clone());
++              return response;
++            })
++            .catch(() => cached);
++          return cached || network;
++        })
++      )
++    );
++  }
++});
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/src/App.jsx pumpkin/pumpkin/src/App.jsx
+--- pumpkin_original/pumpkin/src/App.jsx	2026-11-01 15:57:13.000000000 +0000
++++ pumpkin/pumpkin/src/App.jsx	2026-12-19 02:46:58.027959451 +0000
+@@ -3,8 +3,10 @@
+ import { App as CapacitorApp } from "@capacitor/app";
+ import { Browser } from "@capacitor/browser";
+ import RoomVideoCall from "./components/RoomVideoCall";
+-import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search } from "lucide-react";
++import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search, WifiOff } from "lucide-react";
+ import { isSupabaseConfigured, supabase } from "./lib/supabase";
++import useOnlineStatus from "./hooks/useOnlineStatus";
++import useInstallPrompt from "./hooks/useInstallPrompt";
+ 
+ const AVATARS = ["🎃", "🦊", "🐼", "🐸", "🐻", "🐯", "🐨", "🐙"];
+ 
+@@ -142,6 +144,12 @@
+     return saved > Date.now() ? saved : 0;
+   });
+   const notify = useCallback((value) => { setToast(value); window.setTimeout(() => setToast(""), 2600); }, []);
++  const online = useOnlineStatus();
++  const { canInstall, promptInstall } = useInstallPrompt();
++  const installApp = async () => {
++    const outcome = await promptInstall();
++    if (outcome === "accepted") notify("Pumpkin installed. Look for it on your home screen.");
++  };
+   const isHost = Boolean(activeRoom && activeRoom.created_by === userId);
+   const saveProfile = () => {
+     const name = displayName.trim() || "Guest";
+@@ -603,13 +611,12 @@
+     window.addEventListener("popstate", onPopState);
+     return () => window.removeEventListener("popstate", onPopState);
+   }, [modal, screen, tab]);
+-  const backendNotice = authError.toLowerCase().includes("anonymous")
+-    ? "Enable Anonymous Sign-Ins in Supabase Authentication settings, then reload."
+-    : authError;
++  const backendNotice = authError;
+ 
+   return <main className="app-shell">
+     {showSplash && <div className="pumpkin-splash"><div className="splash-logo">🎃</div><div className="splash-name">pumpkin<span>.</span></div><div className="splash-byline">Pumpkin by Chandru</div><div className="splash-loader"/></div>}
+     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
++    {!online && <div className="offline-banner" role="status"><WifiOff size={14}/> You're offline — chat, shared music, and calls will resume once you're back online.</div>}
+     {!(screen === "room" && tab === "chat") && <header className="topbar">
+       <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
+       <div className="top-actions">
+@@ -629,6 +636,7 @@
+         <div className="hero-actions">
+           <button className="primary-button" onClick={()=>openRoomAction("create")}><Plus size={18}/> Create a room</button>
+           <button className="secondary-button" onClick={()=>openRoomAction("join")}>Join a room <ArrowUpRight size={17}/></button>
++          {!Capacitor.isNativePlatform() && canInstall && <button className="secondary-button" onClick={installApp}><ArrowUpRight size={17}/> Install Pumpkin</button>}
+           {!Capacitor.isNativePlatform() && <a className="secondary-button download-app-button" href="https://czknlvmntxffterzwemj.supabase.co/storage/v1/object/public/app-downloads/pumpkin.apk" download="Pumpkin.apk"><ArrowUpRight size={17}/> Download Android App</a>}
+           {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
+         </div>
+@@ -707,6 +715,6 @@
+       {modal==="contact" && <><div className="modal-emoji">✉️</div><div className="eyebrow">WE'RE HERE TO HELP</div><h2>Contact us</h2><p>Our support contact details will appear here. Share the email address you want Pumpkin users to reach, and I can connect this option.</p><button className="outline-wide" onClick={()=>setModal("settings")}><ArrowLeft size={16}/> Back to settings</button></>}
+       {modal==="profile" && <><div className="modal-emoji">{avatar}</div><div className="eyebrow">YOUR LITTLE PROFILE</div><h2>Make it yours.</h2><p>Choose a name and avatar for your hangouts.</p><form onSubmit={e=>{e.preventDefault();saveProfile();setModal("");notify("Profile saved");}}><label>Display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your name" maxLength={32}/><label>Pick your avatar</label><div className="avatar-picker">{AVATARS.map(a=><button type="button" className={avatar===a?"chosen":""} onClick={()=>setAvatar(a)} key={a}>{a}</button>)}</div><button className="primary-button full-button" type="submit">Save profile <Check size={17}/></button></form></>}
+     </div></div>}
+-    {toast && <div className="toast"><Check size={16}/>{toast}</div>}
++    {toast && <div className="toast" role="status" aria-live="polite"><Check size={16}/>{toast}</div>}
+   </main>;
+ }
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/src/components/ErrorBoundary.jsx pumpkin/pumpkin/src/components/ErrorBoundary.jsx
+--- pumpkin_original/pumpkin/src/components/ErrorBoundary.jsx	1970-01-01 00:00:00.000000000 +0000
++++ pumpkin/pumpkin/src/components/ErrorBoundary.jsx	2026-12-19 02:41:23.077284574 +0000
+@@ -0,0 +1,35 @@
++import React from "react";
++
++export default class ErrorBoundary extends React.Component {
++  constructor(props) {
++    super(props);
++    this.state = { error: null };
++  }
++
++  static getDerivedStateFromError(error) {
++    return { error };
++  }
++
++  componentDidCatch(error, info) {
++    // Surface it in the console for diagnostics; Pumpkin has no error-reporting
++    // backend wired up, so this intentionally doesn't call out to the network.
++    console.error("Pumpkin crashed:", error, info?.componentStack);
++  }
++
++  render() {
++    if (!this.state.error) return this.props.children;
++    return (
++      <main className="app-shell crash-screen">
++        <div className="crash-card">
++          <div className="modal-emoji">🎃</div>
++          <div className="eyebrow">SOMETHING WENT SIDEWAYS</div>
++          <h2>Pumpkin hit a snag.</h2>
++          <p>An unexpected error stopped the app. Reloading usually fixes it; your rooms and messages are safe.</p>
++          <button className="primary-button full-button" onClick={() => window.location.reload()}>
++            Reload Pumpkin
++          </button>
++        </div>
++      </main>
++    );
++  }
++}
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/src/hooks/useInstallPrompt.js pumpkin/pumpkin/src/hooks/useInstallPrompt.js
+--- pumpkin_original/pumpkin/src/hooks/useInstallPrompt.js	1970-01-01 00:00:00.000000000 +0000
++++ pumpkin/pumpkin/src/hooks/useInstallPrompt.js	2026-12-19 02:41:17.565284376 +0000
+@@ -0,0 +1,39 @@
++import { useEffect, useState, useCallback } from "react";
++
++/**
++ * Captures the browser's "beforeinstallprompt" event so Pumpkin can offer its
++ * own "Install Pumpkin" button instead of waiting for a browser-native UI.
++ * Resolves to canInstall=false on browsers/platforms that never fire the
++ * event (Safari, iOS, native Capacitor shells, already-installed apps).
++ */
++export default function useInstallPrompt() {
++  const [deferredEvent, setDeferredEvent] = useState(null);
++  const [installed, setInstalled] = useState(false);
++
++  useEffect(() => {
++    const onBeforeInstall = (event) => {
++      event.preventDefault();
++      setDeferredEvent(event);
++    };
++    const onInstalled = () => {
++      setInstalled(true);
++      setDeferredEvent(null);
++    };
++    window.addEventListener("beforeinstallprompt", onBeforeInstall);
++    window.addEventListener("appinstalled", onInstalled);
++    return () => {
++      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
++      window.removeEventListener("appinstalled", onInstalled);
++    };
++  }, []);
++
++  const promptInstall = useCallback(async () => {
++    if (!deferredEvent) return null;
++    deferredEvent.prompt();
++    const choice = await deferredEvent.userChoice.catch(() => null);
++    setDeferredEvent(null);
++    return choice?.outcome || null;
++  }, [deferredEvent]);
++
++  return { canInstall: Boolean(deferredEvent) && !installed, promptInstall };
++}
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/src/hooks/useOnlineStatus.js pumpkin/pumpkin/src/hooks/useOnlineStatus.js
+--- pumpkin_original/pumpkin/src/hooks/useOnlineStatus.js	1970-01-01 00:00:00.000000000 +0000
++++ pumpkin/pumpkin/src/hooks/useOnlineStatus.js	2026-12-19 02:41:09.829284100 +0000
+@@ -0,0 +1,22 @@
++import { useEffect, useState } from "react";
++
++/**
++ * Tracks browser connectivity so the UI can let people know when realtime
++ * features (chat, shared music sync, video calls) can't reach the network.
++ */
++export default function useOnlineStatus() {
++  const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
++
++  useEffect(() => {
++    const goOnline = () => setOnline(true);
++    const goOffline = () => setOnline(false);
++    window.addEventListener("online", goOnline);
++    window.addEventListener("offline", goOffline);
++    return () => {
++      window.removeEventListener("online", goOnline);
++      window.removeEventListener("offline", goOffline);
++    };
++  }, []);
++
++  return online;
++}
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/src/main.jsx pumpkin/pumpkin/src/main.jsx
+--- pumpkin_original/pumpkin/src/main.jsx	2026-11-01 15:57:13.000000000 +0000
++++ pumpkin/pumpkin/src/main.jsx	2026-12-19 02:41:53.729498825 +0000
+@@ -1,8 +1,22 @@
+ import React from "react";
+ import { createRoot } from "react-dom/client";
++import { Capacitor } from "@capacitor/core";
+ import App from "./App";
++import ErrorBoundary from "./components/ErrorBoundary";
+ import "./styles.css";
+ 
+ createRoot(document.getElementById("root")).render(
+-  <React.StrictMode><App /></React.StrictMode>
++  <React.StrictMode>
++    <ErrorBoundary>
++      <App />
++    </ErrorBoundary>
++  </React.StrictMode>
+ );
++
++// Only register the service worker for the web PWA. Capacitor's native shells
++// serve the bundle from their own local scheme and don't benefit from it.
++if ("serviceWorker" in navigator && !Capacitor.isNativePlatform()) {
++  window.addEventListener("load", () => {
++    navigator.serviceWorker.register("/sw.js").catch(() => {});
++  });
++}
+diff -ruN '--exclude=node_modules' '--exclude=dist' '--exclude=package-lock.json' '--exclude=.git' pumpkin_original/pumpkin/src/styles.css pumpkin/pumpkin/src/styles.css
+--- pumpkin_original/pumpkin/src/styles.css	2026-11-01 15:57:13.000000000 +0000
++++ pumpkin/pumpkin/src/styles.css	2026-12-19 02:41:30.009284821 +0000
+@@ -862,3 +862,16 @@
+     max-height: 20dvh;
+   }
+ }
++
++/* Crash screen (ErrorBoundary fallback) */
++.crash-screen{display:grid;place-items:center;min-height:100vh;padding:24px}
++.crash-card{max-width:380px;text-align:center;background:#111;border:1px solid #292929;border-radius:22px;padding:34px 28px}
++.crash-card h2{font:800 24px Manrope,sans-serif;margin:8px 0 10px;color:#fff}
++.crash-card p{color:#a3a3a3;font-size:13px;line-height:1.6;margin:0 0 6px}
++
++/* Connectivity banner: realtime features (chat, shared music, calls) need a live connection */
++.offline-banner{display:flex;align-items:center;gap:9px;background:#1c1c1c;border:1px solid #333;color:#eee;font-size:11px;font-weight:600;border-radius:11px;padding:11px 14px;margin:0 0 16px}
++.offline-banner .live-dot{background:#ff6161;box-shadow:0 0 0 4px #ff61611c}
++@media(max-width:760px){.offline-banner{margin-bottom:12px}}
++
++/* Install-as-app button reuses .secondary-button sizing/visuals */

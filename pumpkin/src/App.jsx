@@ -3,8 +3,10 @@ import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import RoomVideoCall from "./components/RoomVideoCall";
-import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search, WifiOff } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import useOnlineStatus from "./hooks/useOnlineStatus";
+import useInstallPrompt from "./hooks/useInstallPrompt";
 
 const AVATARS = ["🎃", "🦊", "🐼", "🐸", "🐻", "🐯", "🐨", "🐙"];
 
@@ -142,6 +144,12 @@ export default function App() {
     return saved > Date.now() ? saved : 0;
   });
   const notify = useCallback((value) => { setToast(value); window.setTimeout(() => setToast(""), 2600); }, []);
+  const online = useOnlineStatus();
+  const { canInstall, promptInstall } = useInstallPrompt();
+  const installApp = async () => {
+    const outcome = await promptInstall();
+    if (outcome === "accepted") notify("Pumpkin installed. Look for it on your home screen.");
+  };
   const isHost = Boolean(activeRoom && activeRoom.created_by === userId);
   const saveProfile = () => {
     const name = displayName.trim() || "Guest";
@@ -468,7 +476,7 @@ export default function App() {
     const timer = window.setTimeout(async () => {
       setYoutubeSearching(true); setYoutubeSearchError("");
       try {
-        const apiBase = Capacitor.isNativePlatform() ? "https://pumpkin-ruby.vercel.app" : "";
+        const apiBase = "";
         const response = await fetch(apiBase + "/api/youtube-search?q=" + encodeURIComponent(query), { signal: controller.signal });
         const data = await response.json();
         if (data.quotaExceeded && data.resetAt) {
@@ -603,13 +611,12 @@ export default function App() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, [modal, screen, tab]);
-  const backendNotice = authError.toLowerCase().includes("anonymous")
-    ? "Enable Anonymous Sign-Ins in Supabase Authentication settings, then reload."
-    : authError;
+  const backendNotice = authError;
 
   return <main className="app-shell">
     {showSplash && <div className="pumpkin-splash"><div className="splash-logo">🎃</div><div className="splash-name">pumpkin<span>.</span></div><div className="splash-byline">Pumpkin by Chandru</div><div className="splash-loader"/></div>}
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
+    {!online && <div className="offline-banner" role="status"><WifiOff size={14}/> You're offline — chat, shared music, and calls will resume once you're back online.</div>}
     {!(screen === "room" && tab === "chat") && <header className="topbar">
       <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
       <div className="top-actions">
@@ -629,6 +636,7 @@ export default function App() {
         <div className="hero-actions">
           <button className="primary-button" onClick={()=>openRoomAction("create")}><Plus size={18}/> Create a room</button>
           <button className="secondary-button" onClick={()=>openRoomAction("join")}>Join a room <ArrowUpRight size={17}/></button>
+          {!Capacitor.isNativePlatform() && canInstall && <button className="secondary-button" onClick={installApp}><ArrowUpRight size={17}/> Install Pumpkin</button>}
           {!Capacitor.isNativePlatform() && <a className="secondary-button download-app-button" href="https://czknlvmntxffterzwemj.supabase.co/storage/v1/object/public/app-downloads/pumpkin.apk" download="Pumpkin.apk"><ArrowUpRight size={17}/> Download Android App</a>}
           {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
         </div>
@@ -707,6 +715,6 @@ export default function App() {
       {modal==="contact" && <><div className="modal-emoji">✉️</div><div className="eyebrow">WE'RE HERE TO HELP</div><h2>Contact us</h2><p>Our support contact details will appear here. Share the email address you want Pumpkin users to reach, and I can connect this option.</p><button className="outline-wide" onClick={()=>setModal("settings")}><ArrowLeft size={16}/> Back to settings</button></>}
       {modal==="profile" && <><div className="modal-emoji">{avatar}</div><div className="eyebrow">YOUR LITTLE PROFILE</div><h2>Make it yours.</h2><p>Choose a name and avatar for your hangouts.</p><form onSubmit={e=>{e.preventDefault();saveProfile();setModal("");notify("Profile saved");}}><label>Display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your name" maxLength={32}/><label>Pick your avatar</label><div className="avatar-picker">{AVATARS.map(a=><button type="button" className={avatar===a?"chosen":""} onClick={()=>setAvatar(a)} key={a}>{a}</button>)}</div><button className="primary-button full-button" type="submit">Save profile <Check size={17}/></button></form></>}
     </div></div>}
-    {toast && <div className="toast"><Check size={16}/>{toast}</div>}
+    {toast && <div className="toast" role="status" aria-live="polite"><Check size={16}/>{toast}</div>}
   </main>;
 }

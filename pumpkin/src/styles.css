@@ -862,3 +862,16 @@ button:focus-visible, input:focus-visible {
     max-height: 20dvh;
   }
 }
+
+/* Crash screen (ErrorBoundary fallback) */
+.crash-screen{display:grid;place-items:center;min-height:100vh;padding:24px}
+.crash-card{max-width:380px;text-align:center;background:#111;border:1px solid #292929;border-radius:22px;padding:34px 28px}
+.crash-card h2{font:800 24px Manrope,sans-serif;margin:8px 0 10px;color:#fff}
+.crash-card p{color:#a3a3a3;font-size:13px;line-height:1.6;margin:0 0 6px}
+
+/* Connectivity banner: realtime features (chat, shared music, calls) need a live connection */
+.offline-banner{display:flex;align-items:center;gap:9px;background:#1c1c1c;border:1px solid #333;color:#eee;font-size:11px;font-weight:600;border-radius:11px;padding:11px 14px;margin:0 0 16px}
+.offline-banner .live-dot{background:#ff6161;box-shadow:0 0 0 4px #ff61611c}
+@media(max-width:760px){.offline-banner{margin-bottom:12px}}
+
+/* Install-as-app button reuses .secondary-button sizing/visuals */

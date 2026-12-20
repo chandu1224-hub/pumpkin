@@ -1,0 +1,720 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import RoomVideoCall from "./components/RoomVideoCall";
+import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search, WifiOff } from "lucide-react";
+import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import useOnlineStatus from "./hooks/useOnlineStatus";
+import useInstallPrompt from "./hooks/useInstallPrompt";
+
+const AVATARS = ["🎃", "🦊", "🐼", "🐸", "🐻", "🐯", "🐨", "🐙"];
+
+function formatDuration(value) { const seconds=Math.max(0,Number(value)||0); const hours=Math.floor(seconds/3600); const minutes=Math.floor((seconds%3600)/60); return hours ? `${hours}h ${minutes}m` : `${minutes}m`; }
+
+
+
+let youtubeApiLoader;
+function loadYouTubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (!youtubeApiLoader) {
+    youtubeApiLoader = new Promise((resolve) => {
+      const previous = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (typeof previous === "function") previous();
+        resolve(window.YT);
+      };
+      if (!document.querySelector('script[data-pumpkin-youtube-api]')) {
+        const script = document.createElement("script");
+        script.src = "https://www.youtube.com/iframe_api";
+        script.async = true;
+        script.dataset.pumpkinYoutubeApi = "true";
+        document.head.appendChild(script);
+      }
+    });
+  }
+  return youtubeApiLoader;
+}
+
+function SharedYouTubePlayer({ videoId, room, isHost, onSync }) {
+  const mountRef = useRef(null);
+  const playerRef = useRef(null);
+  const latestRoomRef = useRef(room);
+  const lastWriteRef = useRef(0);
+  useEffect(() => { latestRoomRef.current = room; }, [room]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadYouTubeApi().then((YT) => {
+      if (cancelled || !mountRef.current) return;
+      const player = new YT.Player(mountRef.current, {
+        videoId,
+        playerVars: { playsinline: 1, rel: 0, controls: 1, disablekb: 0, origin: window.location.origin },
+        events: {
+          onReady: () => {
+            const currentRoom = latestRoomRef.current;
+            const position = Number(currentRoom.music_position_seconds) || 0;
+            if (position > 1) player.seekTo(position, true);
+            if (currentRoom.music_is_playing) player.playVideo();
+          },
+          onStateChange: (event) => {
+            if ([YT.PlayerState.PLAYING, YT.PlayerState.PAUSED, YT.PlayerState.ENDED].includes(event.data)) {
+              onSync({ music_video_id: videoId, music_is_playing: event.data === YT.PlayerState.PLAYING, music_position_seconds: Number(player.getCurrentTime?.() || 0) });
+            }
+          }
+        }
+      });
+      playerRef.current = player;
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+      if (playerRef.current) {
+        try { playerRef.current.destroy(); } catch {}
+        playerRef.current = null;
+      }
+    };
+  }, [videoId, isHost, onSync]);
+
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return;
+    const position = Number(room.music_position_seconds) || 0;
+    const current = Number(player.getCurrentTime?.() || 0);
+    if (Math.abs(current - position) > 3) player.seekTo(position, true);
+    if (room.music_is_playing) player.playVideo();
+    else player.pauseVideo();
+  }, [room.music_is_playing, room.music_position_seconds, videoId]);
+
+  useEffect(() => {
+    if (!isHost) return;
+    const timer = window.setInterval(() => {
+      const player = playerRef.current;
+      if (!player || player.getPlayerState?.() !== 1) return;
+      const now = Date.now();
+      if (now - lastWriteRef.current < 4500) return;
+      lastWriteRef.current = now;
+      onSync({ music_video_id: videoId, music_is_playing: true, music_position_seconds: Number(player.getCurrentTime?.() || 0) }, true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isHost, videoId, onSync]);
+
+  return <div className="youtube-frame"><div ref={mountRef} /></div>;
+}
+
+export default function App() {
+  const [screen, setScreen] = useState("home");
+  const [modal, setModal] = useState("");
+  const [roomName, setRoomName] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [displayName, setDisplayName] = useState(localStorage.getItem("pumpkin_name") || "");
+  const [avatar, setAvatar] = useState(localStorage.getItem("pumpkin_avatar") || "🎃");
+  const [userId, setUserId] = useState(null);
+  const [authUser, setAuthUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authMode, setAuthMode] = useState("login");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [isPublicRoom, setIsPublicRoom] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const [publicRooms, setPublicRooms] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminStats, setAdminStats] = useState(null);
+  const [adminAccounts, setAdminAccounts] = useState(null);
+  const [adminAccountsLoading, setAdminAccountsLoading] = useState(false);
+  const [adminLoading, setAdminLoading] = useState(false);
+  const sessionIdRef = useRef(null);
+  const [activeRoom, setActiveRoom] = useState(null);
+  const [tab, setTab] = useState("music");
+  const [message, setMessage] = useState("");
+  const messagesRef = useRef(null);
+  const chatStatusChannelRef = useRef(null);
+  const typingTimerRef = useRef(null);
+  const [remoteTyping, setRemoteTyping] = useState(false);
+  const [messageStatuses, setMessageStatuses] = useState({});
+  const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [youtubeInput, setYoutubeInput] = useState("");
+  const [youtubeResults, setYoutubeResults] = useState([]);
+  const [youtubeSearching, setYoutubeSearching] = useState(false);
+  const [youtubeSearchError, setYoutubeSearchError] = useState("");
+  const [youtubeQuotaResetAt, setYoutubeQuotaResetAt] = useState(() => {
+    const saved = Number(localStorage.getItem("pumpkin_youtube_quota_reset") || 0);
+    return saved > Date.now() ? saved : 0;
+  });
+  const notify = useCallback((value) => { setToast(value); window.setTimeout(() => setToast(""), 2600); }, []);
+  const online = useOnlineStatus();
+  const { canInstall, promptInstall } = useInstallPrompt();
+  const installApp = async () => {
+    const outcome = await promptInstall();
+    if (outcome === "accepted") notify("Pumpkin installed. Look for it on your home screen.");
+  };
+  const isHost = Boolean(activeRoom && activeRoom.created_by === userId);
+  const saveProfile = () => {
+    const name = displayName.trim() || "Guest";
+    setDisplayName(name);
+    localStorage.setItem("pumpkin_name", name);
+    localStorage.setItem("pumpkin_avatar", avatar);
+    return name;
+  };
+
+  useEffect(() => {
+    const splashTimer = window.setTimeout(() => setShowSplash(false), 2100);
+    return () => window.clearTimeout(splashTimer);
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let listener;
+    CapacitorApp.addListener("appUrlOpen", async ({ url }) => {
+      if (!url?.startsWith("com.pumpkin.social://login-callback")) return;
+      try {
+        const callback = new URL(url);
+        const code = callback.searchParams.get("code");
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (!data.session?.user) throw new Error("Google sign-in returned without an active session.");
+          setUserId(data.session.user.is_anonymous ? null : data.session.user.id);
+          setAuthUser(data.session.user.is_anonymous ? null : data.session.user);
+          setModal("");
+          notify("Signed in successfully.");
+        } else {
+          const message = callback.searchParams.get("error_description") || callback.searchParams.get("error");
+          if (message) throw new Error(message);
+          throw new Error("Google sign-in did not return an authorization code.");
+        }
+        await Browser.close();
+      } catch (error) {
+        notify(error.message || "Google sign-in could not be completed.");
+      }
+    }).then(value => { listener = value; });
+    return () => { listener?.remove(); };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    if (!isSupabaseConfigured) {
+      setAuthError("Add your Supabase URL and publishable key to the deployment environment.");
+      setAuthReady(true);
+      return;
+    }
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (error) throw error;
+      if (data.session?.user?.is_anonymous) await supabase.auth.signOut();
+      if (alive) { const signedInUser = data.session?.user && !data.session.user.is_anonymous ? data.session.user : null; setUserId(signedInUser?.id || null); setAuthUser(signedInUser); setAuthReady(true); }
+    }).catch(error => {
+      if (alive) { setAuthError(error.message || "Could not load your session."); setAuthReady(true); }
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (alive) {
+        const signedInUser = session?.user && !session.user.is_anonymous ? session.user.id : null;
+        setUserId(signedInUser);
+        setAuthUser(session?.user && !session.user.is_anonymous ? session.user : null);
+        if (signedInUser) setModal("");
+      }
+    });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    if (userId) {
+      const pending = localStorage.getItem("pumpkin_pending_action");
+      if (pending === "create" || pending === "join") {
+        localStorage.removeItem("pumpkin_pending_action");
+        setModal(pending);
+      }
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) { setIsAdmin(false); setAdminStats(null); return; }
+    let alive = true;
+    supabase.rpc("is_pumpkin_admin").then(({ data, error }) => {
+      if (alive && !error) setIsAdmin(Boolean(data));
+    });
+    let sessionId;
+    let heartbeat;
+    supabase.rpc("start_app_session").then(({ data, error }) => {
+      if (error || !alive || !data) return;
+      sessionId = data;
+      sessionIdRef.current = data;
+      heartbeat = window.setInterval(() => {
+        if (document.visibilityState === "visible") supabase.rpc("heartbeat_app_session", { p_session_id: sessionId });
+      }, 30000);
+    });
+    const finish = () => { if (sessionId) supabase.rpc("end_app_session", { p_session_id: sessionId }); };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden" && sessionId) supabase.rpc("heartbeat_app_session", { p_session_id: sessionId });
+    };
+    window.addEventListener("pagehide", finish);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      if (heartbeat) window.clearInterval(heartbeat);
+      finish();
+      window.removeEventListener("pagehide", finish);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userId]);
+
+  const loadAdminAccounts = async () => {
+    setAdminAccountsLoading(true);
+    const { data, error } = await supabase.rpc("get_pumpkin_admin_accounts");
+    if (error) notify(error.message || "Could not load registered accounts.");
+    else setAdminAccounts(data || []);
+    setAdminAccountsLoading(false);
+  };
+
+  const loadAdminStats = async () => {
+    setAdminLoading(true);
+    const { data, error } = await supabase.rpc("get_pumpkin_admin_stats");
+    if (error) notify(error.message || "Could not load admin analytics.");
+    else setAdminStats(data);
+    setAdminLoading(false);
+  };
+
+  useEffect(() => {
+    if (modal === "admin" && isAdmin) loadAdminStats();
+  }, [modal, isAdmin]);
+
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get("room");
+    if (code) { setJoinCode(code.toUpperCase()); setModal("join"); }
+  }, []);
+
+  useEffect(() => {
+    if (!userId || screen !== "home") { setPublicRooms([]); return; }
+    let alive = true;
+    supabase.from("rooms").select("id,code,name,created_at").eq("is_public", true).eq("is_active", true).order("created_at", { ascending: false }).limit(20)
+      .then(({ data, error }) => { if (alive && !error) setPublicRooms(data || []); });
+    return () => { alive = false; };
+  }, [userId, screen]);
+
+  const joinPublicRoom = async (room) => {
+    if (!userId) { setModal("auth"); return; }
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("join_room", { p_code: room.code, p_display_name: saveProfile(), p_avatar: avatar });
+      if (error) throw error;
+      await enterRoom(Array.isArray(data) ? data[0].room_id : data.room_id);
+    } catch (error) { notify(error.message || "Could not join this public room."); }
+    finally { setBusy(false); }
+  };
+
+  const navigateTab = (nextTab) => { history.pushState({ pumpkinTab: nextTab }, "", location.href); setTab(nextTab); };
+
+  const loadRoom = async (id) => {
+    const [r, p, m] = await Promise.all([
+      supabase.from("rooms").select("id,code,name,created_by,music_video_id,music_is_playing,music_position_seconds").eq("id", id).single(),
+      supabase.from("room_participants").select("id,user_id,display_name,avatar,role,joined_at").eq("room_id", id).order("joined_at"),
+      supabase.from("messages").select("id,sender_id,body,created_at").eq("room_id", id).order("created_at").limit(100)
+    ]);
+    if (r.error) throw r.error;
+    if (p.error) throw p.error;
+    if (m.error) throw m.error;
+    const people = p.data || [];
+    const peopleMap = Object.fromEntries(people.map(x => [x.user_id, x]));
+    const room = {
+      ...r.data,
+      host: people.find(x => x.role === "host")?.display_name || "Host",
+      participants: people.map(x => ({ id:x.id, user_id:x.user_id, name:x.display_name, avatar:x.avatar, role:x.role })),
+      messages: (m.data || []).map(x => ({
+        id:x.id, sender_id:x.sender_id,
+        name:peopleMap[x.sender_id]?.display_name || "Guest",
+        avatar:peopleMap[x.sender_id]?.avatar || "🎃",
+        text:x.body, time:new Date(x.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
+      }))
+    };
+    setActiveRoom(room);
+    return room;
+  };
+
+  const enterRoom = async (id) => {
+    const room = await loadRoom(id);
+    setScreen("room");
+    setTab("music");
+    history.pushState({ pumpkinRoom: true }, "", `?room=${room.code}`);
+  };
+
+  useEffect(() => {
+    if (!activeRoom?.id) return;
+    const refresh = () => loadRoom(activeRoom.id).catch(error => notify(error.message));
+    const channel = supabase.channel(`pumpkin-room-${activeRoom.id}`)
+      .on("postgres_changes", {event:"UPDATE",schema:"public",table:"rooms",filter:`id=eq.${activeRoom.id}`}, (payload) => {
+        setActiveRoom(current => current?.id === activeRoom.id ? {...current, ...payload.new} : current);
+      })
+      .on("postgres_changes", {event:"*",schema:"public",table:"room_participants",filter:`room_id=eq.${activeRoom.id}`}, async () => {
+        try {
+          const updated = await loadRoom(activeRoom.id);
+          if (userId && !updated.participants.some(person => person.user_id === userId)) {
+            setActiveRoom(null);
+            setScreen("home");
+            history.replaceState({}, "", location.pathname);
+            notify("The host removed you from this room.");
+          }
+        } catch (error) { notify(error.message || "Room refresh failed."); }
+      })
+      .on("postgres_changes", {event:"INSERT",schema:"public",table:"messages",filter:`room_id=eq.${activeRoom.id}`}, payload => {
+        if (payload.new?.sender_id !== userId && payload.new?.id) chatStatusChannelRef.current?.send({ type: "broadcast", event: "receipt", payload: { userId, messageId: payload.new.id, status: "delivered" } });
+        refresh();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [activeRoom?.id, userId]);
+
+  const shareLink = `${location.origin}${location.pathname}?room=${activeRoom?.code || ""}`;
+  const copy = async (value, label) => {
+    try { await navigator.clipboard.writeText(value); notify(`${label} copied`); }
+    catch { notify("Copy failed. Please copy it manually."); }
+  };
+
+  const openRoomAction = (action) => {
+    setSettingsOpen(false);
+    if (!userId) {
+      localStorage.setItem("pumpkin_pending_action", action);
+      setAuthMode("login");
+      setModal("auth");
+      return;
+    }
+    setModal(action);
+  };
+
+  const signOut = async () => {
+    setSettingsOpen(false);
+    const { error } = await supabase.auth.signOut();
+    if (error) return notify(error.message || "Could not log out.");
+    setUserId(null);
+    setAuthUser(null);
+    setActiveRoom(null);
+    setScreen("home");
+    setModal("");
+    localStorage.removeItem("pumpkin_pending_action");
+    notify("You have been logged out.");
+  };
+
+  const authenticate = async (e) => {
+    e.preventDefault();
+    if (!authEmail.trim() || !authPassword) return notify("Enter your email and password.");
+    setBusy(true);
+    try {
+      const result = authMode === "signup"
+        ? await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword })
+        : await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
+      if (result.error) throw result.error;
+      if (authMode === "signup" && !result.data.session) notify("Check your email to confirm your account, then log in.");
+      else { setModal(""); notify("You are signed in."); }
+    } catch (error) { notify(error.message || "Authentication failed."); }
+    finally { setBusy(false); }
+  };
+
+  const signInWithGoogle = async () => {
+    setBusy(true);
+    try {
+      const native = Capacitor.isNativePlatform();
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: native
+          ? { redirectTo: "com.pumpkin.social://login-callback", skipBrowserRedirect: true }
+          : { redirectTo: window.location.origin }
+      });
+      if (error) throw error;
+      if (native && data?.url) await Browser.open({ url: data.url });
+      else if (native) throw new Error("Google sign-in URL was not returned.");
+    } catch (error) {
+      notify(error.message || "Google sign-in could not start.");
+    } finally { setBusy(false); }
+  };
+
+  const createRoom = async (e) => {
+    e.preventDefault();
+    if (!userId) return notify("Guest session is not ready yet.");
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("create_room", {p_name:roomName.trim() || "The Hangout",p_display_name:saveProfile(),p_avatar:avatar,p_is_public:isPublicRoom});
+      if (error) throw error;
+      await enterRoom(Array.isArray(data) ? data[0].room_id : data.room_id);
+      setModal(""); setRoomName(""); setIsPublicRoom(false);
+    } catch (error) { notify(error.message || "Room creation failed."); }
+    finally { setBusy(false); }
+  };
+
+  const joinRoom = async (e) => {
+    e.preventDefault();
+    if (!userId) return notify("Guest session is not ready yet.");
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("join_room", {p_code:joinCode.trim().toUpperCase().replace(/\s/g,""),p_display_name:saveProfile(),p_avatar:avatar});
+      if (error) throw error;
+      await enterRoom(Array.isArray(data) ? data[0].room_id : data.room_id);
+      setModal("");
+    } catch (error) { notify(error.message || "Room not found."); }
+    finally { setBusy(false); }
+  };
+
+  useEffect(() => {
+    const query = youtubeInput.trim();
+    if (!activeRoom?.id || !query || /^https?:\/\//i.test(query) || /^[a-zA-Z0-9_-]{11}$/.test(query)) {
+      setYoutubeResults([]); setYoutubeSearchError(""); setYoutubeSearching(false); return;
+    }
+
+    const savedResetAt = Number(localStorage.getItem("pumpkin_youtube_quota_reset") || 0);
+    if (savedResetAt > Date.now()) {
+      setYoutubeQuotaResetAt(savedResetAt);
+      setYoutubeSearchError("Sorry for the inconvenience! Today's free YouTube search limit has been reached. Song search is paused until the daily reset.");
+      setYoutubeResults([]);
+      setYoutubeSearching(false);
+      return;
+    }
+    if (savedResetAt) localStorage.removeItem("pumpkin_youtube_quota_reset");
+    setYoutubeQuotaResetAt(0);
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setYoutubeSearching(true); setYoutubeSearchError("");
+      try {
+        const apiBase = Capacitor.isNativePlatform() ? "https://pumpkin-ruby.vercel.app" : "";
+        const response = await fetch(apiBase + "/api/youtube-search?q=" + encodeURIComponent(query), { signal: controller.signal });
+        const data = await response.json();
+        if (data.quotaExceeded && data.resetAt) {
+          const resetAt = Number(data.resetAt);
+          localStorage.setItem("pumpkin_youtube_quota_reset", String(resetAt));
+          setYoutubeQuotaResetAt(resetAt);
+          setYoutubeResults([]);
+          setYoutubeSearchError(data.error || "Sorry for the inconvenience! Song search is paused until YouTube's daily quota resets.");
+          return;
+        }
+        if (!response.ok) throw new Error(data.error || "Song search is temporarily unavailable.");
+        setYoutubeResults(data.items || []);
+      } catch (error) {
+        if (error.name !== "AbortError") setYoutubeSearchError(error.message || "Song search is temporarily unavailable.");
+      } finally { if (!controller.signal.aborted) setYoutubeSearching(false); }
+    }, 550);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [youtubeInput, activeRoom?.id]);
+
+  const chooseYoutubeVideo = async (videoId) => {
+    if (!activeRoom?.id) return;
+    const { error } = await supabase.from("rooms").update({
+      music_video_id: videoId, music_is_playing: false, music_position_seconds: 0
+    }).eq("id", activeRoom.id);
+    if (error) return notify(error.message || "Could not share this song.");
+    setYoutubeInput("");
+    setYoutubeResults([]);
+    notify("Song shared with the room.");
+  };
+
+  const syncMusic = useCallback(async (patch, silent = false) => {
+    if (!activeRoom?.id) return;
+    const { error } = await supabase.from("rooms").update(patch).eq("id", activeRoom.id);
+    if (error && !silent) notify(error.message || "Music sync failed.");
+  }, [activeRoom?.id, notify]);
+
+  const clearYoutubeVideo = async () => {
+    if (!activeRoom?.id) return;
+    const { error } = await supabase.from("rooms").update({ music_video_id: null, music_is_playing: false, music_position_seconds: 0 }).eq("id", activeRoom.id);
+    if (error) notify(error.message || "Could not clear the soundtrack.");
+  };
+
+  useEffect(() => {
+    if (!activeRoom?.id || !userId) return;
+    const channel = supabase.channel(`pumpkin-chat-status:${activeRoom.id}`);
+    chatStatusChannelRef.current = channel;
+    channel
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (payload?.userId !== userId) {
+          setRemoteTyping(Boolean(payload?.typing));
+          if (payload?.typing) {
+            window.clearTimeout(typingTimerRef.current);
+            typingTimerRef.current = window.setTimeout(() => setRemoteTyping(false), 2200);
+          }
+        }
+      })
+      .on("broadcast", { event: "receipt" }, ({ payload }) => {
+        if (payload?.userId !== userId && payload?.messageId) {
+          setMessageStatuses(current => ({ ...current, [payload.messageId]: payload.status }));
+        }
+      })
+      .subscribe();
+    return () => {
+      window.clearTimeout(typingTimerRef.current);
+      setRemoteTyping(false);
+      supabase.removeChannel(channel);
+      chatStatusChannelRef.current = null;
+    };
+  }, [activeRoom?.id, userId]);
+
+  useEffect(() => {
+    if (tab !== "chat" || !activeRoom?.messages?.length) return;
+    const lastIncoming = [...activeRoom.messages].reverse().find(item => item.sender_id !== userId);
+    if (lastIncoming) chatStatusChannelRef.current?.send({
+      type: "broadcast", event: "receipt",
+      payload: { userId, messageId: lastIncoming.id, status: "seen" }
+    });
+  }, [tab, activeRoom?.messages, userId]);
+
+  useEffect(() => {
+    if (tab !== "chat" || !messagesRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      const list = messagesRef.current;
+      if (list) list.scrollTo({ top: list.scrollHeight, behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, activeRoom?.messages?.length, activeRoom?.messages?.[activeRoom?.messages?.length - 1]?.id]);
+
+  const handleChatTyping = (value) => {
+    setMessage(value);
+    chatStatusChannelRef.current?.send({
+      type: "broadcast", event: "typing",
+      payload: { userId, typing: Boolean(value.trim()) }
+    });
+    window.clearTimeout(typingTimerRef.current);
+    if (value.trim()) typingTimerRef.current = window.setTimeout(() => {
+      chatStatusChannelRef.current?.send({ type: "broadcast", event: "typing", payload: { userId, typing: false } });
+    }, 1800);
+  };
+
+  const sendMessage = async (e) => {
+    e.preventDefault();
+    if (!message.trim() || !activeRoom || !userId) return;
+    const body = message.trim();
+    setMessage("");
+    const { data, error } = await supabase.from("messages").insert({room_id:activeRoom.id,sender_id:userId,body}).select("id").single();
+    chatStatusChannelRef.current?.send({ type: "broadcast", event: "typing", payload: { userId, typing: false } });
+    if (error) { setMessage(body); notify(error.message || "Message failed to send."); }
+    else if (data?.id) setMessageStatuses(current => ({ ...current, [data.id]: "sent" }));
+  };
+
+  const removeParticipant = async (participant) => {
+    if (!isHost || !activeRoom?.id || !participant?.user_id) return;
+    if (!window.confirm(`Remove ${participant.name} from this room?`)) return;
+    const { error } = await supabase.rpc("remove_room_participant", {
+      p_room_id: activeRoom.id,
+      p_user_id: participant.user_id
+    });
+    if (error) return notify(error.message || "Could not remove participant.");
+    notify(`${participant.name} was removed from the room.`);
+    await loadRoom(activeRoom.id);
+  };
+
+  const leaveRoom = () => { setActiveRoom(null); setScreen("home"); setTab("music"); setModal(""); history.replaceState({}, "", location.pathname); };
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (modal) { setModal(""); return; }
+      if (screen === "room" && tab !== "music") { setTab("music"); history.replaceState({ pumpkinRoom: true }, "", location.href); return; }
+      if (screen === "room") { leaveRoom(); return; }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [modal, screen, tab]);
+  const backendNotice = authError;
+
+  return <main className="app-shell">
+    {showSplash && <div className="pumpkin-splash"><div className="splash-logo">🎃</div><div className="splash-name">pumpkin<span>.</span></div><div className="splash-byline">Pumpkin by Chandru</div><div className="splash-loader"/></div>}
+    <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
+    {!online && <div className="offline-banner" role="status"><WifiOff size={14}/> You're offline — chat, shared music, and calls will resume once you're back online.</div>}
+    {!(screen === "room" && tab === "chat") && <header className="topbar">
+      <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
+      <div className="top-actions">
+        {isAdmin && <button className="icon-button admin-entry" onClick={()=>setModal("admin")} aria-label="Admin dashboard">ADMIN</button>}
+        <button className="icon-button" onClick={()=>setModal("profile")} aria-label="Profile">{avatar}</button>
+        <button className="icon-button" onClick={()=>setModal("settings")} aria-label="Settings"><Settings size={18}/></button>
+      </div>
+    </header>}
+
+    {screen === "home" ? <section className="hero">
+      <div className="hero-copy">
+        <div className="eyebrow"><Sparkles size={14}/> YOUR ONLINE HANGOUT</div>
+        <h1>Your friends.<br/><span>Your music.</span><br/>Your space.</h1>
+        <p className="hero-sub">A little place on the internet to get together, share a song, and make a moment.</p>
+        {backendNotice && <div className="notice"><LockKeyhole size={15}/>{backendNotice}</div>}
+        {!authReady && <div className="notice"><span className="live-dot"/> Checking your account…</div>}
+        <div className="hero-actions">
+          <button className="primary-button" onClick={()=>openRoomAction("create")}><Plus size={18}/> Create a room</button>
+          <button className="secondary-button" onClick={()=>openRoomAction("join")}>Join a room <ArrowUpRight size={17}/></button>
+          {!Capacitor.isNativePlatform() && canInstall && <button className="secondary-button" onClick={installApp}><ArrowUpRight size={17}/> Install Pumpkin</button>}
+          {!Capacitor.isNativePlatform() && <a className="secondary-button download-app-button" href="https://czknlvmntxffterzwemj.supabase.co/storage/v1/object/public/app-downloads/pumpkin.apk" download="Pumpkin.apk"><ArrowUpRight size={17}/> Download Android App</a>}
+          {!userId && <button className="secondary-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}
+        </div>
+        <div className="social-proof"><div className="avatar-stack"><span>🦊</span><span>🐼</span><span>🐸</span><span>🐻</span></div><span>Good times are better together.</span></div>
+        {userId && <section className="public-rooms"><div className="eyebrow"><span className="live-dot"/> PUBLIC HANGOUTS</div><h2>Join a live public room</h2>{publicRooms.length===0?<p>No public rooms are live right now. Create one and make it public.</p>:<div className="public-room-list">{publicRooms.map(room=><div className="public-room-card" key={room.id}><div><b>{room.name}</b><small>Open to everyone · Live room</small></div><button disabled={busy} onClick={()=>joinPublicRoom(room)}>Join</button></div>)}</div>}</section>}
+      </div>
+      <div className="hero-art">
+        <div className="orbit orbit-a"/><div className="orbit orbit-b"/>
+        <div className="float-card card-top"><span className="tiny-icon">♫</span><div><b>Now playing</b><small>Your kind of night</small></div><span className="equalizer"><i/><i/><i/><i/></span></div>
+        <div className="pumpkin-illustration"><div className="pumpkin-leaf">✦</div><span>🎃</span></div>
+        <div className="float-card card-bottom"><div className="mini-avatars"><span>🦊</span><span>🐼</span><span>🐸</span></div><div><b>Your people are here</b><small>Come hang out</small></div><span className="online-dot"/></div>
+        <div className="spark spark-one">✳</div><div className="spark spark-two">✦</div>
+      </div>
+      <div className="feature-strip">
+        <div><span className="feature-icon"><Music2/></span><section><b>Listen together</b><small>Shared music moments</small></section></div>
+        <div><span className="feature-icon"><MessageCircle/></span><section><b>Keep the chat going</b><small>Little messages, big energy</small></section></div>
+        <div><span className="feature-icon"><Video/></span><section><b>See your people</b><small>Face-to-face hangouts</small></section></div>
+      </div>
+    </section> : <section className={tab === "chat" ? "room-screen chat-mode" : "room-screen"}>
+      {tab === "chat" ? <div className="chat-topbar">
+        <button className="chat-back-button" onClick={()=>navigateTab("music")} aria-label="Back to room"><ArrowLeft size={21}/></button>
+        <div className="chat-room-avatar">🎃</div>
+        <div className="chat-room-meta"><strong>{activeRoom?.name || "Pumpkin chat"}</strong><span>{remoteTyping ? "✍️ typing…" : `${activeRoom?.participants?.length || 0} participants`}</span></div>
+        <button className="chat-room-action" onClick={()=>navigateTab("video")} aria-label="Open video call"><Video size={20}/></button><button className="chat-room-action" onClick={()=>navigateTab("people")} aria-label="View participants"><Users size={20}/></button>
+      </div> : <div className="room-heading">
+        <button className="back-button" onClick={leaveRoom}><ArrowLeft size={17}/> Home</button>
+        <div className="room-title"><div className="eyebrow"><span className="live-dot"/> YOUR ROOM</div><h1>{activeRoom?.name}</h1><p>Make yourself at home.</p></div>
+        <div className="room-share"><button className="code-pill" onClick={()=>copy(activeRoom?.code,"Room code")}>{activeRoom?.code} <Copy size={14}/></button><button className="share-button" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={16}/> Invite</button></div>
+      </div>}
+      {tab !== "chat" && <nav className="room-tabs">{[["music","Music",Music2],["chat","Chat",MessageCircle],["video","Video",Video],["people","People",Users]].map(([id,label,Icon])=><button key={id} className={tab===id?"room-tab active":"room-tab"} onClick={()=>navigateTab(id)}><Icon size={17}/>{label}{id==="chat" && activeRoom?.messages?.length>0 && <span className="tab-count">{activeRoom.messages.length}</span>}</button>)}</nav>}
+      {activeRoom?.id && <RoomVideoCall
+        roomId={activeRoom.id}
+        userId={userId}
+        participants={activeRoom.participants || []}
+        tab={tab}
+        notify={notify}
+        onKicked={() => { setActiveRoom(null); setScreen("home"); history.replaceState({}, "", location.pathname); notify("The host removed you from this room."); }}
+      />}
+      <div className={tab === "chat" ? "room-content chat-room-content" : "room-content"}>
+        <div className={`music-panel panel ${tab==="music" ? "" : "tab-hidden"}`}><div className="music-header"><div><div className="eyebrow">THE ROOM SOUNDTRACK</div><h2>Now playing together</h2><p>Everyone in the room can pick the next song.</p></div><span className="big-note">♫</span></div><div className="youtube-search-box"><label htmlFor="pumpkin-song-search">Search music</label><div className="youtube-search-row"><input id="pumpkin-song-search" value={youtubeInput} onChange={e=>setYoutubeInput(e.target.value)} placeholder="Song title or artist..." aria-label="Search songs and artists on YouTube"/><button type="button" onClick={()=>setYoutubeInput(value=>value.trim())} aria-label="Search music"><Search size={18}/></button></div><div className="youtube-search-hint">Choose a result to update the shared player for everyone.</div></div>{youtubeSearching && <div className="youtube-search-status">Searching…</div>}{youtubeSearchError && <div className={youtubeQuotaResetAt ? "youtube-search-status youtube-quota-notice" : "youtube-search-status"}>{youtubeSearchError}{youtubeQuotaResetAt > Date.now() && <small>Search resumes: {new Date(youtubeQuotaResetAt).toLocaleString()}</small>}</div>}{youtubeResults.length>0 && <div className="youtube-results" aria-label="Music search results">{youtubeResults.map(result=><button type="button" className="youtube-result" key={result.id} onClick={()=>chooseYoutubeVideo(result.id)}><img src={result.thumbnail} alt="" loading="lazy"/><span><b>{result.title}</b><small>{result.channel}</small></span><Plus size={17}/></button>)}</div>}<div className="music-placeholder">{activeRoom?.music_video_id ? <SharedYouTubePlayer videoId={activeRoom.music_video_id} room={activeRoom} isHost={isHost} onSync={syncMusic}/> : <><div className="vinyl"><div/></div><div><span className="playing-label"><span className="live-dot"/> READY WHEN YOU ARE</span><h3>No song selected</h3><p>Search above and choose a track to start the room soundtrack.</p></div></>}</div>{activeRoom?.music_video_id && <button className="outline-wide clear-video" onClick={clearYoutubeVideo}>Clear current song</button>}<div className="notice"><LockKeyhole size={15}/> Music controls are shared with everyone in this room.</div></div>
+        {tab==="chat" && <div className="chat-panel chat-panel-full"><div className="messages" ref={messagesRef}>{(activeRoom?.messages||[]).length===0?<div className="empty-chat"><span>👋</span><b>No messages yet</b><small>Send a message to start the conversation.</small></div>:activeRoom.messages.map(m=><div className={`message-row ${m.sender_id===userId?"mine":""}`} key={m.id}><span className="message-avatar">{m.avatar}</span><div className="message-body"><div><b>{m.name}</b><time>{m.time}</time></div><p>{m.text}</p>{m.sender_id===userId && <small className="message-receipt">{messageStatuses[m.id]==="seen" ? "Seen ✓✓" : messageStatuses[m.id]==="delivered" ? "Delivered ✓✓" : messageStatuses[m.id]==="sent" ? "Sent ✓" : ""}</small>}</div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={message} onChange={e=>handleChatTyping(e.target.value)} placeholder="Message..." aria-label="Message"/><button type="submit" disabled={!message.trim()} aria-label="Send message"><Send size={18}/></button></form></div>}
+        
+        {tab==="people" && <div className="panel people-panel"><div className="panel-heading"><div><div className="eyebrow">THE GUEST LIST</div><h2>Your people.</h2><p>{activeRoom?.participants?.length||0} in this room.</p></div><Users className="heading-art"/></div>{(activeRoom?.participants||[]).map(p=><div className="person-row" key={p.id}><span className="person-avatar">{p.avatar}</span><div><b>{p.name}{p.user_id===userId?" (You)":""}</b><small>{p.role==="host"?"Host":"Guest"}</small></div>{p.role==="host"&&<span className="host-tag">HOST</span>}{isHost && p.user_id!==userId && <button className="remove-person-button" onClick={()=>removeParticipant(p)} aria-label={`Remove ${p.name}`}><X size={15}/> Remove</button>}</div>)}<button className="outline-wide" onClick={()=>copy(shareLink,"Invite link")}><Share2 size={17}/> Invite your friends</button></div>}
+      </div>
+      {tab !== "chat" && <div className="room-footnote"><span className="live-dot"/> Room is open <span>·</span> Invite friends to join the fun</div>}
+    </section>}
+
+    {!(screen === "room" && tab === "chat") && <footer className="footer"><span>🎃 pumpkin</span><span>Made for moments together.</span><span>Made by Chandu<sup>®</sup></span></footer>}
+
+    {modal && <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setModal("")}><div className="modal">
+      <button className="modal-close" onClick={()=>setModal("")}><X size={18}/></button>
+      {modal==="admin" && <div className="admin-dashboard"><div className="admin-heading"><div><div className="eyebrow">PUMPKIN CONTROL ROOM</div><h2>Admin analytics</h2><p>Usage and audience overview</p></div><button className="icon-button" onClick={()=>setModal("")} aria-label="Close admin"><X size={18}/></button></div>
+        {adminLoading && <div className="notice">Loading analytics…</div>}
+        {adminStats && <><div className="admin-stat-grid">
+          <div className="admin-stat admin-stat-clickable" role="button" tabIndex={0} onClick={loadAdminAccounts} onKeyDown={e=>e.key==="Enter"&&loadAdminAccounts()} title="View registered accounts"><small>Registered accounts · View list</small><strong>{Number(adminStats.registered_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Google accounts</small><strong>{Number(adminStats.google_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Email accounts</small><strong>{Number(adminStats.email_users||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Users who joined rooms</small><strong>{Number(adminStats.users_joined_rooms||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Active users · 24 hours</small><strong>{Number(adminStats.active_users_24h||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Active users · 30 days</small><strong>{Number(adminStats.active_users_30d||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Total room joins</small><strong>{Number(adminStats.total_room_joins||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Rooms created</small><strong>{Number(adminStats.rooms_created||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Public rooms live</small><strong>{Number(adminStats.public_rooms||0).toLocaleString()}</strong></div>
+          <div className="admin-stat"><small>Total app runtime</small><strong>{formatDuration(adminStats.total_runtime_seconds)}</strong></div>
+          <div className="admin-stat"><small>Runtime · last 24 hours</small><strong>{formatDuration(adminStats.runtime_24h_seconds)}</strong></div>
+          <div className="admin-stat"><small>Tracked sessions</small><strong>{Number(adminStats.sessions_count||0).toLocaleString()}</strong></div>
+        </div><div className="admin-foot"><span>Updated {new Date(adminStats.generated_at).toLocaleString()}</span><button className="outline-wide" onClick={loadAdminStats}>Refresh stats</button></div></>}
+        {adminAccountsLoading && <div className="notice">Loading registered accounts…</div>}
+        {adminAccounts && <section className="admin-accounts"><div className="admin-accounts-heading"><h3>Registered accounts ({adminAccounts.length})</h3><button className="outline-wide" onClick={()=>setAdminAccounts(null)}>Close list</button></div>{adminAccounts.length===0?<p>No registered accounts yet.</p>:adminAccounts.map(account=><div className="admin-account-row" key={account.id}><div><b>{account.email || "No email"}</b><small>{account.provider} · Joined {new Date(account.created_at).toLocaleDateString()}</small></div><small>Last login: {account.last_sign_in_at?new Date(account.last_sign_in_at).toLocaleString():"Never"}</small></div>)}</section>}
+        <p className="admin-note">Runtime is measured from signed-in app sessions. Background time is estimated using periodic activity checks; historical usage before tracking was enabled is not included.</p>
+      </div>}
+      {modal==="auth" && <><div className="modal-emoji">🎃</div><div className="eyebrow">WELCOME TO PUMPKIN</div><h2>{authMode==="signup"?"Create your account":"Welcome back"}</h2><p>Sign in to create or join rooms and meet people.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="Your password" minLength={6} required/><button className="primary-button full-button" type="submit" disabled={busy}>{busy?"Please wait…":authMode==="signup"?"Create account":"Log in"}</button></form><button className="outline-wide auth-google" onClick={signInWithGoogle} type="button" disabled={busy}>Continue with Google</button><button className="auth-switch" onClick={()=>setAuthMode(authMode==="signup"?"login":"signup")}>{authMode==="signup"?"Already have an account? Log in":"New to Pumpkin? Sign up"}</button></>}
+      {modal==="create" && <><div className="modal-emoji">🎃</div><div className="eyebrow">START THE HANGOUT</div><h2>Create your room</h2><p>Give your space a name. Your friends can join with a code or invite link.</p><form onSubmit={createRoom}><label>Room name</label><input autoFocus value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder="Friday night hangout" maxLength={60}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><label className="visibility-label">Room visibility</label><div className="visibility-toggle"><button type="button" className={!isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(false)}><LockKeyhole size={15}/> Private</button><button type="button" className={isPublicRoom?"selected":""} onClick={()=>setIsPublicRoom(true)}><Users size={15}/> Public</button></div><small className="visibility-help">{isPublicRoom?"Anyone can discover and join this room.":"Only people with your room code or invite link can join."}</small><button className="primary-button full-button" disabled={busy||!authReady||!userId} type="submit">{busy?"Creating…":"Create my room"} <ArrowUpRight size={17}/></button></form></>}
+      {modal==="join" && <><div className="modal-emoji">👋</div><div className="eyebrow">YOU'RE INVITED</div><h2>Join the room</h2><p>Enter the room code your friend shared with you.</p><form onSubmit={joinRoom}><label>Room code</label><input autoFocus value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="A1B2C3D4" maxLength={8}/><label>Your display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="What should friends call you?" maxLength={32}/><button className="primary-button full-button" disabled={busy||!authReady} type="submit">{busy?"Joining…":"Let's go"} <ArrowUpRight size={17}/></button></form></>}
+      {modal==="settings" && <><div className="modal-emoji"><Settings size={30}/></div><div className="eyebrow">PUMPKIN SETTINGS</div><h2>Settings</h2><p>Manage your profile and account.</p>{userId && <div className="notice"><span>Signed in as</span><br/><b>{authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || authUser?.email?.split("@")[0] || "Google account"}</b><br/><span>{authUser?.email || "Email unavailable"}</span></div>}<button className="outline-wide settings-option" onClick={()=>setModal("profile")}> <span>👤</span> Update profile <ArrowUpRight size={16}/></button><button className="outline-wide settings-option" onClick={()=>setModal("contact")}><span>✉️</span> Contact us <ArrowUpRight size={16}/></button>{userId ? <button className="outline-wide settings-option settings-logout" onClick={signOut}><span>↪</span> Log out</button> : <button className="primary-button full-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Log in / Sign up</button>}</>}
+      {modal==="contact" && <><div className="modal-emoji">✉️</div><div className="eyebrow">WE'RE HERE TO HELP</div><h2>Contact us</h2><p>Our support contact details will appear here. Share the email address you want Pumpkin users to reach, and I can connect this option.</p><button className="outline-wide" onClick={()=>setModal("settings")}><ArrowLeft size={16}/> Back to settings</button></>}
+      {modal==="profile" && <><div className="modal-emoji">{avatar}</div><div className="eyebrow">YOUR LITTLE PROFILE</div><h2>Make it yours.</h2><p>Choose a name and avatar for your hangouts.</p><form onSubmit={e=>{e.preventDefault();saveProfile();setModal("");notify("Profile saved");}}><label>Display name</label><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your name" maxLength={32}/><label>Pick your avatar</label><div className="avatar-picker">{AVATARS.map(a=><button type="button" className={avatar===a?"chosen":""} onClick={()=>setAvatar(a)} key={a}>{a}</button>)}</div><button className="primary-button full-button" type="submit">Save profile <Check size={17}/></button></form></>}
+    </div></div>}
+    {toast && <div className="toast" role="status" aria-live="polite"><Check size={16}/>{toast}</div>}
+  </main>;
+}
