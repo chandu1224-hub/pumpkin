@@ -1213,3 +1213,5 @@ button:focus-visible, input:focus-visible {
 @media(max-width:480px){.explore-page{padding-top:20px}.explore-map-wrap{min-height:330px;height:46vh}.explore-header h1{font-size:34px}.explore-header p{font-size:11px}.explore-details{padding:20px 16px}.explore-nav-button{padding:0 9px}}
 
 .modal select{width:100%;border:1px solid #ffffff18;background:#1b1722;color:white;border-radius:10px;padding:13px 14px;outline:none}.modal select:focus{border-color:#ff9b5588}
+
+.explore-room-join{border:1px solid #ff9b5566;background:#ff9b551a;color:#ffb17a;border-radius:8px;padding:6px 9px;font-size:9px;font-weight:700}.explore-room-join:hover{background:#ff9b5533}
