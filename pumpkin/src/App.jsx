@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import RoomVideoCall from "./components/RoomVideoCall";
+import ExplorePage from "./components/ExplorePage";
 import { ArrowLeft, ArrowUpRight, Check, Copy, MessageCircle, Music2, Plus, Settings, Share2, Sparkles, Users, Video, X, Send, LockKeyhole, Search } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
@@ -820,12 +821,12 @@ export default function App() {
       <button className="brand" onClick={leaveRoom}><span className="brand-mark">🎃</span><span>pumpkin<span className="brand-dot">.</span></span></button>
       <div className="top-actions">
         {isAdmin && <button className="icon-button admin-entry" onClick={()=>setModal("admin")} aria-label="Admin dashboard">ADMIN</button>}
-        <button className="icon-button" onClick={()=>setModal("profile")} aria-label="Profile">{avatar}</button>
+        <button className="icon-button explore-nav-button" onClick={()=>setScreen("explore")} aria-label="Explore Pumpkin">⌖ Explore</button><button className="icon-button" onClick={()=>setModal("profile")} aria-label="Profile">{avatar}</button>
         <button className="icon-button" onClick={()=>setModal("settings")} aria-label="Settings"><Settings size={18}/></button>
       </div>
     </header>}
 
-    {screen === "home" ? <section className="hero">
+    {screen === "explore" ? <ExplorePage onBack={()=>setScreen("home")} notify={notify}/> : screen === "home" ? <section className="hero">
       <div className="hero-copy">
         <div className="eyebrow"><Sparkles size={14}/> YOUR ONLINE HANGOUT</div>
         <h1>Your friends.<br/><span>Your music.</span><br/>Your space.</h1>
