@@ -832,7 +832,7 @@ export default function App() {
       </div>
     </header>}
 
-    {screen === "explore" ? <ExplorePage onBack={()=>setScreen("home")} notify={notify}/> : screen === "home" ? <section className="hero">
+    {screen === "explore" ? <ExplorePage onBack={()=>setScreen("home")} onJoinRoom={joinPublicRoom} notify={notify}/> : screen === "home" ? <section className="hero">
       <div className="hero-copy">
         <div className="eyebrow"><Sparkles size={14}/> YOUR ONLINE HANGOUT</div>
         <h1>Your friends.<br/><span>Your music.</span><br/>Your space.</h1>
