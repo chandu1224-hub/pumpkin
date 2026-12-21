@@ -32,5 +32,8 @@
     "@vitejs/plugin-react": "4.3.4",
     "vite": "6.0.5",
     "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "motion-dom": "12.40.0"
   }
 }
