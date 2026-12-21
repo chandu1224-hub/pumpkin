@@ -1211,3 +1211,5 @@ button:focus-visible, input:focus-visible {
 @keyframes explorePulse{0%,100%{filter:drop-shadow(0 0 4px #ff334c88)}50%{filter:drop-shadow(0 0 13px #ff334cdd)}}
 @media(max-width:850px){.explore-map-layout{grid-template-columns:1fr}.explore-map-wrap{height:52vh;min-height:370px}.explore-details{min-height:unset;max-height:38vh}.explore-header{gap:15px;flex-wrap:wrap}.explore-header>div:nth-child(2){min-width:180px}.explore-live{margin-left:auto}}
 @media(max-width:480px){.explore-page{padding-top:20px}.explore-map-wrap{min-height:330px;height:46vh}.explore-header h1{font-size:34px}.explore-header p{font-size:11px}.explore-details{padding:20px 16px}.explore-nav-button{padding:0 9px}}
+
+.modal select{width:100%;border:1px solid #ffffff18;background:#1b1722;color:white;border-radius:10px;padding:13px 14px;outline:none}.modal select:focus{border-color:#ff9b5588}
