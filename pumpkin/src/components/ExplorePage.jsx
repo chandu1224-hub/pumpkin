@@ -15,7 +15,7 @@ countries.registerLocale(en);
 const GEO_URL = feature(countriesTopo, countriesTopo.objects.countries);
 const alpha2For = (id) => countries.numericToAlpha2(String(id).padStart(3, "0"));
 
-export default function ExplorePage({ onBack, notify }) {
+export default function ExplorePage({ onBack, onJoinRoom, notify }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCode, setSelectedCode] = useState(null);
@@ -74,7 +74,7 @@ export default function ExplorePage({ onBack, notify }) {
     }
     const [longitude, latitude] = geoCentroid(geo);
     setSelectedCode(code);
-    centerX.set(-longitude);
+    centerX.set(longitude);
     centerY.set(-latitude);
     zoomSpring.set(2.35);
   };
@@ -128,7 +128,7 @@ export default function ExplorePage({ onBack, notify }) {
           <div className="explore-room-list">{selectedRooms.map((room) => <article className="explore-room-card" key={room.room_id}>
             <div className="explore-room-icon"><Radio size={18}/></div>
             <div><b>{room.room_name}</b><small>{room.host_name} · {room.participant_count} {Number(room.participant_count) === 1 ? "person" : "people"} active</small></div>
-            <span className="explore-room-live">LIVE</span>
+            <button type="button" className="explore-room-join" onClick={() => onJoinRoom?.({ id: room.room_id, code: room.room_code, name: room.room_name })}>Join</button><span className="explore-room-live">LIVE</span>
           </article>)}</div>
           <small className="explore-privacy-note">Only public rooms with a location set are shown.</small>
         </motion.aside> : <motion.aside key="world" className="explore-details explore-world-card"
